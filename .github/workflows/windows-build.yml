@@ -1,0 +1,252 @@
+name: Windows build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: windows-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Configure SDL3 (Win32)
+        run: >-
+          cmake -S nrage/SDL -B build/sdl-win32 -A Win32
+          -DSDL_SHARED=ON
+          -DSDL_STATIC=OFF
+          -DSDL_TEST_LIBRARY=OFF
+          -DSDL_TESTS=OFF
+          -DSDL_EXAMPLES=OFF
+
+      - name: Build SDL3 (Win32 Release)
+        run: cmake --build build/sdl-win32 --config Release
+
+      - name: Configure SDL3 (x64)
+        run: >-
+          cmake -S nrage/SDL -B build/sdl-x64 -A x64
+          -DSDL_SHARED=ON
+          -DSDL_STATIC=OFF
+          -DSDL_TEST_LIBRARY=OFF
+          -DSDL_TESTS=OFF
+          -DSDL_EXAMPLES=OFF
+
+      - name: Build SDL3 (x64 Release)
+        run: cmake --build build/sdl-x64 --config Release
+
+      - name: Build N-Rage Input Next (Win32 Debug)
+        run: >-
+          msbuild nrage/Build/MSVC12/NRage_Input_V2.sln
+          /m
+          /p:Configuration=Debug
+          /p:Platform=Win32
+
+      - name: Build N-Rage Input Next (Win32 Release)
+        run: >-
+          msbuild nrage/Build/MSVC12/NRage_Input_V2.sln
+          /m
+          /p:Configuration=Release
+          /p:Platform=Win32
+
+      - name: Build N-Rage Input Next (x64 Debug)
+        run: >-
+          msbuild nrage/Build/MSVC12/NRage_Input_V2.sln
+          /m
+          /p:Configuration=Debug
+          /p:Platform=x64
+
+      - name: Build N-Rage Input Next (x64 Release)
+        run: >-
+          msbuild nrage/Build/MSVC12/NRage_Input_V2.sln
+          /m
+          /p:Configuration=Release
+          /p:Platform=x64
+
+      - name: Assemble Win32 and x64 packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $projectLicense = 'LICENSE'
+          $gplText = 'nrage/LICENSE'
+          $thirdPartyNotices = 'THIRD_PARTY_NOTICES.md'
+          $sdlLicense = 'nrage/SDL/LICENSE.txt'
+          foreach ($requiredNotice in @($projectLicense, $gplText, $thirdPartyNotices, $sdlLicense)) {
+            if (-not (Test-Path $requiredNotice)) {
+              throw "Required license notice was not found: $requiredNotice"
+            }
+          }
+
+          $packages = @(
+            @{
+              Name = 'Win32-Debug'
+              Plugin = 'nrage/Build/MSVC12/Win32/Debug/NRage_Input_V2_DEBUG.dll'
+              SdlRoot = 'build/sdl-win32'
+              Output = 'package/Win32-Debug'
+            },
+            @{
+              Name = 'Win32-Release'
+              Plugin = 'nrage/Build/MSVC12/Win32/Release/NRage_Input_V2.dll'
+              SdlRoot = 'build/sdl-win32'
+              Output = 'package/Win32-Release'
+            },
+            @{
+              Name = 'x64-Debug'
+              Plugin = 'nrage/Build/MSVC12/x64/Debug/NRage_Input_V2_DEBUG.dll'
+              SdlRoot = 'build/sdl-x64'
+              Output = 'package/x64-Debug'
+            },
+            @{
+              Name = 'x64-Release'
+              Plugin = 'nrage/Build/MSVC12/x64/Release/NRage_Input_V2.dll'
+              SdlRoot = 'build/sdl-x64'
+              Output = 'package/x64-Release'
+            }
+          )
+
+          foreach ($config in $packages) {
+            if (-not (Test-Path $config.Plugin)) {
+              throw "Expected $($config.Name) plugin output was not found: $($config.Plugin)"
+            }
+
+            $sdl = Get-ChildItem $config.SdlRoot -Recurse -File -Filter 'SDL3.dll' |
+              Select-Object -First 1
+            if (-not $sdl) {
+              throw "SDL3.dll was not produced for $($config.Name)."
+            }
+
+            New-Item -ItemType Directory -Force -Path $config.Output | Out-Null
+            Copy-Item $config.Plugin (Join-Path $config.Output 'NRage_Input_Next.dll')
+            Copy-Item $sdl.FullName (Join-Path $config.Output 'SDL3.dll')
+            Copy-Item $projectLicense (Join-Path $config.Output 'LICENSE.txt')
+            Copy-Item $gplText (Join-Path $config.Output 'GPL-2.0.txt')
+            Copy-Item $thirdPartyNotices (Join-Path $config.Output 'THIRD_PARTY_NOTICES.md')
+            Copy-Item $sdlLicense (Join-Path $config.Output 'SDL3-LICENSE.txt')
+          }
+
+      - name: Upload Win32 Debug download
+        uses: actions/upload-artifact@v4
+        with:
+          name: N-Rage-Input-Next-Win32-Debug
+          path: package/Win32-Debug/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Win32 Release download
+        uses: actions/upload-artifact@v4
+        with:
+          name: N-Rage-Input-Next-Win32-Release
+          path: package/Win32-Release/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload x64 Debug download
+        uses: actions/upload-artifact@v4
+        with:
+          name: N-Rage-Input-Next-x64-Debug
+          path: package/x64-Debug/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload x64 Release download
+        uses: actions/upload-artifact@v4
+        with:
+          name: N-Rage-Input-Next-x64-Release
+          path: package/x64-Release/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-nightly:
+    name: Publish latest nightly pre-release
+    needs: build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out exact source revision and submodules
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: source
+          submodules: recursive
+
+      - name: Download build packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: N-Rage-Input-Next-*
+          path: artifacts
+          merge-multiple: false
+
+      - name: Create release ZIPs and complete source archive
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $configs = @('Win32-Debug', 'Win32-Release', 'x64-Debug', 'x64-Release')
+          foreach ($config in $configs) {
+            $artifact = Join-Path 'artifacts' "N-Rage-Input-Next-$config"
+            if (-not (Test-Path $artifact)) { throw "Missing build artifact: $artifact" }
+            $files = @(Get-ChildItem $artifact -File)
+            if ($files.Count -lt 1) { throw "Build artifact is empty: $artifact" }
+            Compress-Archive -Path (Join-Path $artifact '*') -DestinationPath (Join-Path 'release-assets' "N-Rage-Input-Next-$config.zip") -Force
+          }
+          # Include the actual checked-out submodule contents in the matching source archive.
+          Push-Location source
+          try {
+            tar.exe -a -c -f ..\release-assets\N-Rage-Input-Next-Source.zip --exclude=.git .
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to create the complete source archive.' }
+          } finally { Pop-Location }
+          Get-ChildItem release-assets -File | ForEach-Object { Write-Host "$($_.Name): $($_.Length) bytes" }
+
+      - name: Move nightly tag to this successful build
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            try {
+              await github.rest.git.getRef({ owner, repo, ref: 'tags/nightly' });
+              await github.rest.git.updateRef({ owner, repo, ref: 'tags/nightly', sha: context.sha, force: true });
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              await github.rest.git.createRef({ owner, repo, ref: 'refs/tags/nightly', sha: context.sha });
+            }
+
+      - name: Create or update Nightly Build pre-release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nightly
+          target_commitish: ${{ github.sha }}
+          name: Nightly Build
+          prerelease: true
+          make_latest: false
+          overwrite_files: true
+          fail_on_unmatched_files: true
+          generate_release_notes: false
+          body: |
+            Automatically updated from the latest successful build of `main`.
+
+            **Source commit:** `${{ github.sha }}`
+
+            The `N-Rage-Input-Next-Source.zip` asset includes the repository source and checked-out submodule contents for this build.
+
+            These are development/nightly builds, not stable releases.
+          files: release-assets/*.zip
