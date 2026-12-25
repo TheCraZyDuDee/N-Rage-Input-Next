@@ -1,0 +1,6 @@
+[submodule "nrage/SDL"]
+	path = nrage/SDL
+	url = https://github.com/libsdl-org/SDL.git
+[submodule "nrage/SDL_GameControllerDB"]
+	path = nrage/SDL_GameControllerDB
+	url = https://github.com/mdqinc/SDL_GameControllerDB.git
