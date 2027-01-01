@@ -12,9 +12,14 @@
 
 #include "commonIncludes.h"
 #include <windows.h>
+#ifdef DOWS
+// CMake builds goombasav.c as C. Visual Studio compiles it as C++ (/TP).
 extern "C" {
+#endif
 #include "goombasav/goombasav.h"
+#ifdef DOWS
 }
+#endif
 #include "NRagePluginV2.h"
 #include "PakIO.h"
 #include "GBCart.h"
