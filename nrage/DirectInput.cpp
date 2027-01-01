@@ -30,6 +30,7 @@
 #include "XInputController.h"
 #include "Luna.h"
 #include "SDLGamepadBackend.h"
+#include <algorithm>
 #include <math.h>
 #include <string.h>
 #include <stdio.h>
@@ -39,6 +40,11 @@ HRESULT AcquireDevice( LPDIRECTINPUTDEVICE8 lpDirectInputDevice );
 static LPDEVICE GetAssignedInputDevice(LPCONTROLLER pcController, LPDEVICE originalDevice);
 
 // global Variables //
+static long ClampAxis(long value)
+{
+	return (std::min<long>)((std::max<long>)(MINAXISVALUE, value), MAXAXISVALUE);
+}
+
 LPDIRECTINPUT8  g_pDIHandle = NULL;													// Base DirectInput8-Handle
 
 //LPDIRECTINPUTDEVICE8 g_apInputDevice[6] = { NULL, NULL, NULL, NULL, NULL, NULL };	// array of Handles for devices
@@ -461,7 +467,7 @@ bool GetNControllerInput ( const int indexController, LPDWORD pdwData )
 			// wAxeBuffer is negative for axes 1 and 2 if buffer remains, else zero
 
 			if(( pcController->bMouseMoveX == MM_ABS && i < 2 ) || ( pcController->bMouseMoveY == MM_ABS &&  i > 1 ))
-				pcController->wAxeBuffer[i] = min( max( MINAXISVALUE, pcController->wAxeBuffer[i]) , MAXAXISVALUE);
+				pcController->wAxeBuffer[i] = ClampAxis(pcController->wAxeBuffer[i]);
 			else if (( pcController->bMouseMoveX == MM_BUFF && i < 2 ) || ( pcController->bMouseMoveY == MM_BUFF &&  i > 1 ))
 				pcController->wAxeBuffer[i] = pcController->wAxeBuffer[i] * MOUSEBUFFERDECAY / 100;
 			else // "deadpan" mouse
@@ -560,19 +566,19 @@ bool GetNControllerInput ( const int indexController, LPDWORD pdwData )
 		float dampening = fromAvg;
 
 		float multiplier = 1.f + addition * dampening;
-		float maxMultiplier = 1.f / max(X, Y);
+		float maxMultiplier = 1.f / (std::max)(X, Y);
 		if (multiplier > maxMultiplier)
 			multiplier = maxMultiplier;
 
 		*pdwData = MAKELONG(w_Buttons,
-							MAKEWORD(	(BYTE)(min( max( MINAXISVALUE, (long)(lAxisValueX * d_ModifierX * multiplier)), MAXAXISVALUE) / N64DIVIDER ),
-										(BYTE)(min( max( MINAXISVALUE, (long)(lAxisValueY * d_ModifierY * multiplier)), MAXAXISVALUE) / N64DIVIDER )));
+							MAKEWORD(	(BYTE)(ClampAxis(static_cast<long>(lAxisValueX * d_ModifierX * multiplier)) / N64DIVIDER ),
+										(BYTE)(ClampAxis(static_cast<long>(lAxisValueY * d_ModifierY * multiplier)) / N64DIVIDER )));
 	}
 	else
 	{
 		*pdwData = MAKELONG(w_Buttons,
-							MAKEWORD(	(BYTE)(min( max( MINAXISVALUE, (long)(lAxisValueX * d_ModifierX )), MAXAXISVALUE) / N64DIVIDER ),
-										(BYTE)(min( max( MINAXISVALUE, (long)(lAxisValueY * d_ModifierY )), MAXAXISVALUE) / N64DIVIDER )));
+							MAKEWORD(	(BYTE)(ClampAxis(static_cast<long>(lAxisValueX * d_ModifierX )) / N64DIVIDER ),
+										(BYTE)(ClampAxis(static_cast<long>(lAxisValueY * d_ModifierY )) / N64DIVIDER )));
 	}
 	
 
@@ -582,6 +588,11 @@ bool GetNControllerInput ( const int indexController, LPDWORD pdwData )
 bool InitDirectInput( HWND hWnd )
 {
 	//If we havent already got the DLL then lets load it
+#ifdef DOWS
+	if (!g_pDIHandle && FAILED(DirectInput8Create(g_strEmuInfo.hinst, DIRECTINPUT_VERSION,
+		IID_IDirectInput8, reinterpret_cast<void**>(&g_pDIHandle), nullptr)))
+		ErrorMessage(IDS_ERR_DICREATE, 0, false);
+#else
 	if( g_hDirectInputDLL == NULL )
 		g_hDirectInputDLL = LoadLibrary( _T( "dinput8.dll" ));
 
@@ -613,6 +624,7 @@ bool InitDirectInput( HWND hWnd )
 		}
 	}
 
+#endif
 	return (g_pDIHandle != NULL);
 }
 
@@ -714,6 +726,14 @@ static bool BuildSDLMappingDatabasePath(char* path, size_t capacity)
 	char modulePath[MAX_PATH] = { 0 };
 	if (!GetModuleFileNameA((HMODULE)g_strEmuInfo.hinst, modulePath, ARRAYSIZE(modulePath)))
 		return false;
+#ifdef DOWS
+	char* separator = strrchr(modulePath, '/');
+	if (!separator || separator - modulePath + sizeof("/gamecontrollerdb.txt") > capacity)
+		return false;
+	*separator = '\0';
+	snprintf(path, capacity, "%s/gamecontrollerdb.txt", modulePath);
+	return true;
+#else
 	char* separator = strrchr(modulePath, '\\');
 	if (!separator)
 		return false;
@@ -735,6 +755,7 @@ static bool BuildSDLMappingDatabasePath(char* path, size_t capacity)
 	if (GetFileAttributesA(candidate) == INVALID_FILE_ATTRIBUTES)
 		return false;
 	return strcpy_s(path, capacity, candidate) == 0;
+#endif
 }
 
 // Called by the DirectInput enumerator for each FF device. What kind of force feedback effects does this device support?  We'll store it in pvRef.
@@ -1129,7 +1150,7 @@ bool CreateEffectHandle( HWND hWnd, LPDIRECTINPUTDEVICE8 lpDirectInputDevice, LP
 
 	if( nAxes == 0 )
 		return false;
-	nAxes = min( nAxes, 2 );
+	nAxes = (std::min<DWORD>)(nAxes, 2);
 
 
 	// Must be unaquired for setting stuff like Co-op Level
@@ -1155,7 +1176,7 @@ bool CreateEffectHandle( HWND hWnd, LPDIRECTINPUTDEVICE8 lpDirectInputDevice, LP
 	
 	hResult = lpDirectInputDevice->SetProperty( DIPROP_AUTOCENTER, &dipdw.diph );
 
-	long rglDirection[] = { 1, 1 };
+	LONG rglDirection[] = { 1, 1 };
 	LPGUID EffectGuid;
     DIEFFECT eff;
     ZeroMemory( &eff, sizeof(eff) );
@@ -1500,7 +1521,7 @@ void InitMouse()
 	{
 		g_sysMouse.guidInstance = GUID_SysMouse;
 		g_sysMouse.dwDevType = DI8DEVTYPE_MOUSE;
-		_tcsncpy_s(g_sysMouse.szProductName, STRING_GUID_SYSMOUSE, ARRAYSIZE(g_sysMouse.szProductName));
+		lstrcpyn(g_sysMouse.szProductName, STRING_GUID_SYSMOUSE, ARRAYSIZE(g_sysMouse.szProductName));
 	}
 	else
 		g_sysMouse.didHandle = NULL;

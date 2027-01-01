@@ -323,7 +323,7 @@ INT_PTR CALLBACK MainDlgProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam
 			SendMessage( hDlgItem, CB_SETITEMDATA, j, 0 );
 
 			GetModuleFileName( NULL, szBuffer, MAX_PATH );
-			pSlash = _tcsrchr( szBuffer, '\\' );
+			pSlash = _tcsrchr( szBuffer, PATH_SLASH );
 			_tcscpy(pSlash + 1, _T("NRage-Language-*.dll"));
 
 			// Search for any file available called NRage-Language-XXXX.dll (where X is numbers)
@@ -446,7 +446,7 @@ static bool FindXInputFriendlyName(TCHAR* name, size_t nameCapacity)
 		if (!MultiByteToWideChar(CP_UTF8, 0, deviceName, -1, candidate, ARRAYSIZE(candidate)))
 			continue;
 #else
-		strncpy_s(candidate, ARRAYSIZE(candidate), deviceName, _TRUNCATE);
+		snprintf(candidate, ARRAYSIZE(candidate), "%s", deviceName);
 #endif
 		++connectedSDL;
 		lstrcpyn(uniqueName, candidate, ARRAYSIZE(uniqueName));
@@ -489,9 +489,9 @@ static void UpdateSDLDeviceSelector(HWND hDlg)
 			if (XInputGetState(device->bXInputIndex, &state) != ERROR_SUCCESS) continue;
 			TCHAR friendlyName[MAX_PATH] = { 0 };
 			if (FindXInputFriendlyName(friendlyName, ARRAYSIZE(friendlyName)))
-				_stprintf_s(labelText, ARRAYSIZE(labelText), _T("XInput - %s"), friendlyName);
+				_sntprintf(labelText, ARRAYSIZE(labelText), _T("XInput - %s"), friendlyName);
 			else
-				_stprintf_s(labelText, ARRAYSIZE(labelText), _T("XInput - Controller %d"), device->bXInputIndex + 1);
+				_sntprintf(labelText, ARRAYSIZE(labelText), _T("XInput - Controller %d"), device->bXInputIndex + 1);
 		}
 		else if (device->bSDLDevice)
 		{
@@ -508,10 +508,10 @@ static void UpdateSDLDeviceSelector(HWND hDlg)
 #ifdef _UNICODE
 				MultiByteToWideChar(CP_UTF8, 0, deviceName, -1, displayName, ARRAYSIZE(displayName));
 #else
-				strncpy_s(displayName, ARRAYSIZE(displayName), deviceName, _TRUNCATE);
+				snprintf(displayName, ARRAYSIZE(displayName), "%s", deviceName);
 #endif
 			}
-			_stprintf_s(labelText, ARRAYSIZE(labelText), _T("SDL - %s"), displayName);
+			_sntprintf(labelText, ARRAYSIZE(labelText), _T("SDL - %s"), displayName);
 		}
 		else
 		{
@@ -519,9 +519,9 @@ static void UpdateSDLDeviceSelector(HWND hDlg)
 			if ((type != DI8DEVTYPE_GAMEPAD && type != DI8DEVTYPE_JOYSTICK) || !device->didHandle || device->bXInputDevice)
 				continue;
 			if (device->bProductCounter > 0)
-				_stprintf_s(labelText, ARRAYSIZE(labelText), _T("DirectInput - %s (%d)"), device->szProductName, device->bProductCounter);
+				_sntprintf(labelText, ARRAYSIZE(labelText), _T("DirectInput - %s (%d)"), device->szProductName, device->bProductCounter);
 			else
-				_stprintf_s(labelText, ARRAYSIZE(labelText), _T("DirectInput - %s"), device->szProductName);
+				_sntprintf(labelText, ARRAYSIZE(labelText), _T("DirectInput - %s"), device->szProductName);
 		}
 		if (!FormatInputDeviceIdentity(device, identity, sizeof(identity)))
 			continue;
@@ -659,14 +659,14 @@ INT_PTR CALLBACK ControllerTabProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 				LRESULT deviceIndex = SendMessage(hDlgItem, CB_GETITEMDATA, selected, 0);
 				if (deviceIndex == -1)
 				{
-					strncpy_s(g_ivConfig->PortDeviceIdentity[g_ivConfig->ChosenTab], MAX_PATH + 8, "DEFAULT", _TRUNCATE);
+					snprintf(g_ivConfig->PortDeviceIdentity[g_ivConfig->ChosenTab], MAX_PATH + 8, "%s", "DEFAULT");
 				}
 				else if (deviceIndex >= 0 && deviceIndex < g_nDevices)
 				{
 					char identity[MAX_PATH + 8] = { 0 };
 					if (FormatInputDeviceIdentity(&g_devList[deviceIndex], identity, sizeof(identity)))
 					{
-						strncpy_s(g_ivConfig->PortDeviceIdentity[g_ivConfig->ChosenTab], MAX_PATH + 8, identity, _TRUNCATE);
+						snprintf(g_ivConfig->PortDeviceIdentity[g_ivConfig->ChosenTab], MAX_PATH + 8, "%s", identity);
 						if (g_devList[deviceIndex].bSDLDevice)
 							g_ivConfig->SDLPortIndex[g_ivConfig->ChosenTab] = g_devList[deviceIndex].bSDLIndex;
 					}
@@ -2773,7 +2773,7 @@ INT_PTR CALLBACK RumblePakProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lPar
 					iSDLTestSlot = selectedSDLSlot;
 					bSDLTestByIdentity = hasIdentity;
 					bSDLTestActive = true;
-					strncpy_s(szSDLTestIdentity, MAX_PATH, hasIdentity ? rawSDLIdentity : "", _TRUNCATE);
+					snprintf(szSDLTestIdentity, MAX_PATH, "%s", hasIdentity ? rawSDLIdentity : "");
 					SetTimer(hDlg, 0x4E52, 750, NULL);
 					DebugWriteA("SDL rumble test started at %u%% strength\n", pcController->bRumbleStrength);
 				}
@@ -3419,7 +3419,7 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 		// MemPak Directory
 		lstrcpyn(szBuffer, g_aszDefFolders[DIRECTORY_MEMPAK], MAX_PATH);
 
-		if( szBuffer[0] != 0 && ( szBuffer[1] == ':' || ( szBuffer[1] == '\\' &&  szBuffer[0] == '\\' )))
+		if (IsAbsolutePath(szBuffer))
 		{
 
 			CheckDlgButton( hDlg, IDC_MEMPAK_ABS, BST_CHECKED );
@@ -3428,7 +3428,7 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 			if( !_tcsncmp( szBuffer, szApplication, i ))
 			{
 				TCHAR *pcSub = &szBuffer[i];
-				pcSlash = _tcsrchr( pcSub, _T('\\') );
+				pcSlash = _tcsrchr( pcSub, PATH_SLASH );
 				if( pcSlash && ( pcSlash[1] == '\0' )) *pcSlash = '\0';
 				SendMessage( GetDlgItem( hDlg, IDC_MEMPAK_REL_EDIT ), WM_SETTEXT, 0, (LPARAM)pcSub );
 			}
@@ -3447,14 +3447,14 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 
 
 		GetDirectory( szBuffer, DIRECTORY_MEMPAK );
-		pcSlash = _tcsrchr( szBuffer, '\\' );
+		pcSlash = _tcsrchr( szBuffer, PATH_SLASH );
 		if( pcSlash && ( pcSlash[1] == '\0' )) *pcSlash = '\0';
 		SendMessage( GetDlgItem( hDlg, IDC_MEMPAK_ABS_EDIT ), WM_SETTEXT, 0, (LPARAM)szBuffer );
 
 		// GBRom Directory
 		lstrcpyn(szBuffer, g_aszDefFolders[DIRECTORY_GBROMS], MAX_PATH);
 
-		if( szBuffer[0] != 0 && ( szBuffer[1] == _T(':') || ( szBuffer[1] == _T('\\') &&  szBuffer[0] == _T('\\') )))
+		if (IsAbsolutePath(szBuffer))
 		{
 			CheckDlgButton( hDlg, IDC_GBROM_ABS, BST_CHECKED );
 
@@ -3462,7 +3462,7 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 			if( !_tcsncmp( szBuffer, szApplication, i ))
 			{
 				TCHAR *pcSub = &szBuffer[i];
-				pcSlash = _tcsrchr( pcSub, _T('\\') );
+				pcSlash = _tcsrchr( pcSub, PATH_SLASH );
 				if( pcSlash && ( pcSlash[1] == '\0' )) *pcSlash = '\0';
 				SendMessage( GetDlgItem( hDlg, IDC_GBROM_REL_EDIT ), WM_SETTEXT, 0, (LPARAM)szBuffer );
 			}
@@ -3480,7 +3480,7 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 		}
 
 		GetDirectory( szBuffer, DIRECTORY_GBROMS );
-		pcSlash = _tcsrchr( szBuffer, _T('\\') );
+		pcSlash = _tcsrchr( szBuffer, PATH_SLASH );
 		if( pcSlash && ( pcSlash[1] == _T('\0') )) *pcSlash = '\0';
 		SendMessage( GetDlgItem( hDlg, IDC_GBROM_ABS_EDIT ), WM_SETTEXT, 0, (LPARAM)szBuffer );
 
@@ -3497,7 +3497,7 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 		}
 		else
 		{
-			if( szBuffer[0] != 0 && ( szBuffer[1] == _T(':') || ( szBuffer[1] == _T('\\') &&  szBuffer[0] == _T('\\') )))
+			if (IsAbsolutePath(szBuffer))
 			{
 				CheckDlgButton( hDlg, IDC_GBSAVE_ABS, BST_CHECKED );
 
@@ -3505,7 +3505,7 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 				if( !_tcsncmp( szBuffer, szApplication, i ))
 				{
 					TCHAR *pcSub = &szBuffer[i];
-					pcSlash = _tcsrchr( pcSub, '\\' );
+					pcSlash = _tcsrchr( pcSub, PATH_SLASH );
 					if( pcSlash && ( pcSlash[1] == '\0' )) *pcSlash = '\0';
 					SendMessage( GetDlgItem( hDlg, IDC_GBSAVE_REL_EDIT ), WM_SETTEXT, 0, (LPARAM)szBuffer );
 				}
@@ -3525,7 +3525,7 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 
 
 		GetDirectory( szBuffer, DIRECTORY_GBSAVES );
-		pcSlash = _tcsrchr( szBuffer, _T('\\') );
+		pcSlash = _tcsrchr( szBuffer, PATH_SLASH );
 		if( pcSlash && ( pcSlash[1] == _T('\0') )) *pcSlash = '\0';
 		SendMessage( GetDlgItem( hDlg, IDC_GBSAVE_ABS_EDIT ), WM_SETTEXT, 0, (LPARAM)szBuffer );
 
@@ -3571,7 +3571,9 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 			if( BrowseFolders( hDlg, NULL, szBuffer ))
 			{
 				i = lstrlen( szApplication );
-				lstrcpyn( szBuffer, &szBuffer[i], ARRAYSIZE(szBuffer) ); // HACK: The lstrcpyn function has an undefined behavior if source and destination buffers overlap.
+				if (_tcsncmp(szBuffer, szApplication, i) != 0)
+					return TRUE;
+				MoveMemory(szBuffer, szBuffer + i, (_tcslen(szBuffer + i) + 1) * sizeof(TCHAR));
 				SendMessage( GetDlgItem( hDlg, IDC_MEMPAK_REL_EDIT ), WM_SETTEXT, 0, (LPARAM)szBuffer );
 			}
 			return TRUE;
@@ -3582,7 +3584,9 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 			if( BrowseFolders( hDlg, NULL, szBuffer ))
 			{
 				i = lstrlen( szApplication );
-				lstrcpyn( szBuffer, &szBuffer[i], ARRAYSIZE(szBuffer) ); // HACK: The lstrcpyn function has an undefined behavior if source and destination buffers overlap.
+				if (_tcsncmp(szBuffer, szApplication, i) != 0)
+					return TRUE;
+				MoveMemory(szBuffer, szBuffer + i, (_tcslen(szBuffer + i) + 1) * sizeof(TCHAR));
 				SendMessage( GetDlgItem( hDlg, IDC_GBROM_REL_EDIT ), WM_SETTEXT, 0, (LPARAM)szBuffer );
 			}
 			return TRUE;
@@ -3593,7 +3597,9 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 			if( BrowseFolders( hDlg, NULL, szBuffer ))
 			{
 				i = lstrlen( szApplication );
-				lstrcpyn( szBuffer, &szBuffer[i], ARRAYSIZE(szBuffer) ); // HACK: The lstrcpyn function has an undefined behavior if source and destination buffers overlap.
+				if (_tcsncmp(szBuffer, szApplication, i) != 0)
+					return TRUE;
+				MoveMemory(szBuffer, szBuffer + i, (_tcslen(szBuffer + i) + 1) * sizeof(TCHAR));
 				SendMessage( GetDlgItem( hDlg, IDC_GBSAVE_REL_EDIT ), WM_SETTEXT, 0, (LPARAM)szBuffer );
 			}
 			return TRUE;
@@ -3602,11 +3608,15 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 			if( IsDlgButtonChecked( hDlg, IDC_MEMPAK_ABS ) == BST_CHECKED )
 			{
 				SendMessage( GetDlgItem( hDlg, IDC_MEMPAK_ABS_EDIT ), WM_GETTEXT, ARRAYSIZE(szApplication), (LPARAM)szApplication );
+#ifdef DOWS
+				lstrcpyn(szBuffer, szApplication, ARRAYSIZE(szBuffer));
+#else
 				GetFullPathName( szApplication, ARRAYSIZE(szBuffer), szBuffer, &pcSlash );
+#endif
 			}
 			else
 				SendMessage( GetDlgItem( hDlg, IDC_MEMPAK_REL_EDIT ), WM_GETTEXT, ARRAYSIZE(szBuffer), (LPARAM)szBuffer );
-			pcSlash = _tcsrchr( szBuffer, '\\' );
+			pcSlash = _tcsrchr( szBuffer, PATH_SLASH );
 			if( pcSlash && ( pcSlash[1] == '\0' ))
 				*pcSlash = '\0';
 
@@ -3618,11 +3628,15 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 			if( IsDlgButtonChecked( hDlg, IDC_GBROM_ABS ) == BST_CHECKED )
 			{
 				SendMessage( GetDlgItem( hDlg, IDC_GBROM_ABS_EDIT ), WM_GETTEXT, ARRAYSIZE(szApplication), (LPARAM)szApplication );
+#ifdef DOWS
+				lstrcpyn(szBuffer, szApplication, ARRAYSIZE(szBuffer));
+#else
 				GetFullPathName( szApplication, ARRAYSIZE(szBuffer), szBuffer, &pcSlash );
+#endif
 			}
 			else
 				SendMessage( GetDlgItem( hDlg, IDC_GBROM_REL_EDIT ), WM_GETTEXT, ARRAYSIZE(szBuffer), (LPARAM)szBuffer );
-			pcSlash = _tcsrchr( szBuffer, '\\' );
+			pcSlash = _tcsrchr( szBuffer, PATH_SLASH );
 			if( pcSlash && ( pcSlash[1] == '\0' )) *pcSlash = '\0';
 
 			if( !lstrcmp( szBuffer, STRING_DEF_GBROMFILE ))
@@ -3635,13 +3649,17 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 				if( IsDlgButtonChecked( hDlg, IDC_GBSAVE_ABS ) == BST_CHECKED )
 				{
 					SendMessage( GetDlgItem( hDlg, IDC_GBSAVE_ABS_EDIT ), WM_GETTEXT, ARRAYSIZE(szApplication), (LPARAM)szApplication );
+#ifdef DOWS
+					lstrcpyn(szBuffer, szApplication, ARRAYSIZE(szBuffer));
+#else
 					GetFullPathName( szApplication, ARRAYSIZE(szBuffer), szBuffer, &pcSlash );
+#endif
 				}
 				else
 					SendMessage( GetDlgItem( hDlg, IDC_GBSAVE_REL_EDIT ), WM_GETTEXT, ARRAYSIZE(szBuffer), (LPARAM)szBuffer );
 			}
 
-			pcSlash = _tcsrchr( szBuffer, _T('\\') );
+			pcSlash = _tcsrchr( szBuffer, PATH_SLASH );
 			if( pcSlash && ( pcSlash[1] == '\0' )) *pcSlash = '\0';
 
 			if( !lstrcmp( szBuffer, STRING_DEF_GBROMSAVE ))

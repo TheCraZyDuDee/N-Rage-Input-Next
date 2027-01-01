@@ -22,6 +22,7 @@
 */
 
 #include "commonIncludes.h"
+#include <algorithm>
 #include <windows.h>
 #include <Commctrl.h>
 #include <tchar.h>
@@ -75,7 +76,13 @@ bool InitControllerPak( const int iControl )
 				  *pcFile;
 
 			GetAbsoluteFileName( szBuffer, g_pcControllers[iControl].szMempakFile, DIRECTORY_MEMPAK );
+#ifdef DOWS
+			lstrcpyn(szFullPath, szBuffer, ARRAYSIZE(szFullPath));
+			pcFile = _tcsrchr(szFullPath, PATH_SLASH);
+			if (pcFile) ++pcFile;
+#else
 			GetFullPathName( szBuffer, sizeof(szFullPath) / sizeof(TCHAR), szFullPath, &pcFile );
+#endif
 
 			bool isNewfile = !CheckFileExists( szBuffer );
 
@@ -140,7 +147,7 @@ bool InitControllerPak( const int iControl )
 					SetFilePointer( hFileHandle, 0L, NULL, FILE_BEGIN );
 				}
 
-				dwFilesize = min( dwFilesize, GetFileSize( hFileHandle, NULL ));
+				dwFilesize = (std::min)(dwFilesize, GetFileSize(hFileHandle, NULL));
 				mPak->aMemPakData = (LPBYTE)P_malloc( sizeof(BYTE) * PAK_MEM_SIZE );
 				if (!mPak->aMemPakData)
 				{
@@ -870,7 +877,7 @@ void FormatMemPak( LPBYTE aMemPak )
 	BYTE aValidCodes[] = {	0x12, 0xC5, 0x8F, 0x6F, 0xA4, 0x28, 0x5B, 0xCA };
 	BYTE aCode[8];
 
-	int iRand = (( (ULONG)aMemPak / 4 + (ULONG)g_strEmuInfo.hMainWindow / 4 ) % (sizeof(aValidCodes)/8) );
+	int iRand = (( (ULONG_PTR)aMemPak / 4 + (ULONG_PTR)g_strEmuInfo.hMainWindow / 4 ) % (sizeof(aValidCodes)/8) );
 	for( int n = 0; n <8; n++ )
 		aCode[n] = aValidCodes[n+iRand];
 
@@ -1492,7 +1499,7 @@ BYTE AddressCRC( LPCBYTE Address )
 {
 	bool HighBit;
 	WORD Data = MAKEWORD( Address[1], Address[0] );
-	register BYTE Remainder = ( Data >> 11 ) & 0x1F;
+	BYTE Remainder = ( Data >> 11 ) & 0x1F;
 
 	BYTE bBit = 5;
 
@@ -1513,7 +1520,7 @@ BYTE AddressCRC( LPCBYTE Address )
 
 BYTE DataCRC( LPCBYTE Data, const int iLength )
 {
-	register BYTE Remainder = Data[0];
+	BYTE Remainder = Data[0];
 
 	int iByte = 1;
 	BYTE bBit = 0;

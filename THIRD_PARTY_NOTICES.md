@@ -19,7 +19,12 @@ The combined plugin is licensed under the GNU General Public License, version 2 
 - Pinned revision: `a962f40bbba175e9716557a25d5d7965f134a3d3`
 - License: zlib, in the submodule's `LICENSE.txt`.
 
-SDL3 is dynamically loaded at runtime. If `SDL3.dll` is included in a binary package, include the corresponding SDL license notice with that package. The Windows build workflow copies it as `SDL3-LICENSE.txt`.
+Windows loads `SDL3.dll` dynamically. The Linux plugin links to the SDL3 shared library supplied by Luna. Both packages include the SDL license as `SDL3-LICENSE.txt`.
+
+## Luna-Project64 Linux
+
+- The [dows SDK](https://github.com/aglab2/dows) supplies the compatibility libraries and resource compiler for Linux builds. Luna provides the runtime libraries.
+- `linux/LunaWinEscapeApi.h` comes from [Luna-Project64](https://github.com/Luna-Project64/Luna-Project64/blob/eb56c91d98a615802a323ac04d63851e83e92061/Source/Project64-core/Plugins/LunaWinEscapeApi.h).
 
 ## SDL_GameControllerDB
 
@@ -36,7 +41,7 @@ The current Windows packages do not bundle the database itself.
 - Its `src/sdl_input.c` source notice identifies MPL-2.0. The project was consulted as a reference.
 - A preliminary manual comparison with `nrage/SDLGamepadBackend.cpp` and `.h` did not identify an obvious verbatim block in the portions reviewed. This is not proof of independent authorship; see [the licensing rationale](docs/LICENSING_REVIEW.md) for scope and caveats.
 
-## Windows binary package notices
+## Binary package notices
 
 The packaging workflow is configured to include `LICENSE.txt`, the full GPL text as `GPL-2.0.txt`, this document as `THIRD_PARTY_NOTICES.md`, and SDL3's notice as `SDL3-LICENSE.txt` in each package. A successful CI run should be checked to verify these files are present in the resulting artifacts.
 
