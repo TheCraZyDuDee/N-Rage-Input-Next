@@ -30,6 +30,10 @@
 #include "PakIO.h"
 #include "Interface.h"
 #include "FileAccess.h"
+#include "Luna.h"
+#ifdef DOWS
+#include <filesystem>
+#endif
 #include "DirectInput.h"
 #include <string>
 using std::string;
@@ -151,7 +155,7 @@ bool ProcessKey( DWORD dwKey, DWORD dwSection, LPCSTR pszLine, LPTSTR pszFFDevic
 	bool bReturn = true;
 	LPCONTROLLER pController = NULL;	// used when we're assigning things in the [Controller X] category
 	LPSHORTCUTS pShortcuts = NULL;
-	unsigned int iLength = lstrlenA( pszLine ) / 2;	// 2 HEX characters correspond to one BYTE; thus iLength represents the length of pszLine after conversion to BYTEs
+	unsigned int iLength = pszLine ? lstrlenA(pszLine) / 2 : 0;	// 2 HEX characters correspond to one BYTE; thus iLength represents the length of pszLine after conversion to BYTEs
 
 	switch (dwSection)
 	{
@@ -851,6 +855,8 @@ bool LoadShortcutsFromResource(bool bIsInterface)
 
 }
 
+extern char gPluginConfigDir[MAX_PATH];
+
 // returns the user-chosen default directory (path) for each of the following:
 //		application dir, mempak dir, gameboy rom dir, gameboyrom save dir
 //		Tries to query user settings; if blank or invalid, returns their defaults
@@ -876,11 +882,13 @@ bool GetDirectory( LPTSTR pszDirectory, WORD wDirID )
 		break;
 
 	case DIRECTORY_DLL:
+#ifndef DOWS
 		if (GetModuleFileName(g_strEmuInfo.hinst, szBuffer, MAX_PATH))
 		{
 			GetFullPathName( szBuffer, MAX_PATH, pszDirectory, &pSlash );
 			*pSlash = 0;
 		}
+#endif
 		break;
 	case DIRECTORY_APPLICATION:
 		break;
@@ -891,21 +899,43 @@ bool GetDirectory( LPTSTR pszDirectory, WORD wDirID )
 		bReturn = false;
 	}
 
-	if( pszDirectory[1] == ':' || ( pszDirectory[1] == '\\' && pszDirectory[0] == '\\' )) // Absolute Path( x: or \\ )
+#ifdef DOWS
+	if (!IsAbsolutePath(pszDirectory))
+	{
+		if (*gPluginConfigDir)
+			lstrcpyn(szBuffer, gPluginConfigDir, MAX_PATH);
+		else if (FAILED(SHGetFolderPath(NULL, CSIDL_APPDATA, NULL, 0, szBuffer)))
+			return false;
+		const auto fullPath = std::filesystem::path(szBuffer) / pszDirectory;
+		if (fullPath.native().size() >= MAX_PATH)
+			return false;
+		lstrcpyn(pszDirectory, fullPath.c_str(), MAX_PATH);
+		if (wDirID <= DIRECTORY_GBSAVES)
+		{
+			std::error_code error;
+			std::filesystem::create_directories(fullPath, error);
+		}
+	}
+#else
+	if (IsAbsolutePath(pszDirectory))
 		lstrcpyn( szBuffer, pszDirectory, MAX_PATH );
 	else
 	{
 		GetModuleFileName( NULL, szBuffer, MAX_PATH );
-		pSlash = _tcsrchr( szBuffer, '\\' );
+		pSlash = _tcsrchr( szBuffer, PATH_SLASH );
 		++pSlash;
 		lstrcpyn( pSlash, pszDirectory, MAX_PATH );
 	}
 	GetFullPathName( szBuffer, MAX_PATH, pszDirectory, &pSlash );
 
-	pSlash = &pszDirectory[lstrlen( pszDirectory ) - 1];
-	if( *pSlash != '\\' )
+#endif
+	const size_t length = _tcslen(pszDirectory);
+	if (!length || length >= MAX_PATH - 1)
+		return false;
+	pSlash = &pszDirectory[length - 1];
+	if (*pSlash != PATH_SLASH)
 	{
-		pSlash[1] = '\\';
+		pSlash[1] = PATH_SLASH;
 		pSlash[2] = '\0';
 	}
 
@@ -917,12 +947,12 @@ bool GetDirectory( LPTSTR pszDirectory, WORD wDirID )
 //	otherwise, it is concatenated with the known directory, such as mempak directory (type given by wDirID)
 void GetAbsoluteFileName( TCHAR *szAbsolute, const TCHAR *szFileName, const WORD wDirID )
 {
-	if( szFileName[1] == ':' || (szFileName[1] == '\\' && szFileName[0] == '\\'))
+	if (IsAbsolutePath(szFileName))
 		lstrcpyn( szAbsolute, szFileName, MAX_PATH );
 	else
 	{
 		GetDirectory( szAbsolute, wDirID );
-		lstrcat( szAbsolute, szFileName); // HACK: possible buffer overflow
+		lstrcpyn(szAbsolute + _tcslen(szAbsolute), szFileName, MAX_PATH - _tcslen(szAbsolute));
 	}
 }
 
@@ -933,7 +963,7 @@ BOOL SendFilestoList( HWND hDlgItem, WORD wType )
 
 	WIN32_FIND_DATA FindFile;
 	TCHAR szPattern[MAX_PATH + 10];
-	TCHAR *pszExtensions;
+	LPCTSTR pszExtensions;
 	BOOL Success;
 
 	switch( wType )
@@ -953,7 +983,7 @@ BOOL SendFilestoList( HWND hDlgItem, WORD wType )
 	}
 
 	TCHAR *pcPoint;
-	TCHAR *pszExt;
+	LPCTSTR pszExt;
 	bool bValidFile;
 
 	hFindFile = FindFirstFile( szPattern, &FindFile );
@@ -987,6 +1017,16 @@ BOOL SendFilestoList( HWND hDlgItem, WORD wType )
 
 bool BrowseFolders( HWND hwndParent, TCHAR *pszHeader, TCHAR *pszDirectory )
 {
+#ifdef DOWS
+	if (!Luna::gWinEscape.ChooseDirectory)
+		return false;
+	char selected[MAX_PATH];
+	const size_t length = Luna::gWinEscape.ChooseDirectory(hwndParent, nullptr, pszDirectory, selected, MAX_PATH);
+	if (!length || length >= MAX_PATH)
+		return false;
+	lstrcpyn(pszDirectory, selected, MAX_PATH);
+	return true;
+#else
 	ITEMIDLIST *piStart = NULL;
 
 	if( pszDirectory[0] != '\0')
@@ -1027,6 +1067,7 @@ bool BrowseFolders( HWND hwndParent, TCHAR *pszHeader, TCHAR *pszDirectory )
 	}
 
 	return false;
+#endif
 }
 
 bool GetInitialBrowseDir( TCHAR *pszFileName, DWORD dwType )
@@ -1055,7 +1096,7 @@ bool GetInitialBrowseDir( TCHAR *pszFileName, DWORD dwType )
 
 bool SaveLastBrowseDir( TCHAR *pszFileName, DWORD dwType )
 {
-	TCHAR *cSlash = _tcsrchr( pszFileName, _T('\\') );
+	TCHAR *cSlash = _tcsrchr( pszFileName, PATH_SLASH );
 	if( cSlash )
 	{
 		switch( dwType )
@@ -1068,7 +1109,7 @@ bool SaveLastBrowseDir( TCHAR *pszFileName, DWORD dwType )
 		case BF_SHORTCUTS:
 			*cSlash = '\0';
 			lstrcpyn(g_aszLastBrowse[dwType], pszFileName, MAX_PATH);
-			*cSlash = '\\';
+			*cSlash = PATH_SLASH;
 			return true;
 		default:
 			return false;
@@ -1083,78 +1124,62 @@ bool SaveLastBrowseDir( TCHAR *pszFileName, DWORD dwType )
 // Handy, because it handles all our file type extensions for us.
 bool BrowseFile( HWND hDlg, TCHAR *pszFileName, DWORD dwType, bool fSave )
 {
-	TCHAR pszFilter[DEFAULT_BUFFER];
+	TCHAR pszFilter[DEFAULT_BUFFER]{};
+#ifndef DOWS
 	TCHAR szTitle[DEFAULT_BUFFER] = _T("");
 	TCHAR *pszTitle = NULL;
 	DWORD dwFlags = /*OFN_DONTADDTORECENT |*/ OFN_NOCHANGEDIR;
 	dwFlags |= (fSave)	? OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT
 						: OFN_HIDEREADONLY | OFN_FILEMUSTEXIST;
-	TCHAR *pszExt = NULL;
-
-	TCHAR *pszTemp = pszFilter;
-	int nFilters = 0;
+#endif
+	LPCTSTR pszExt = NULL;
 
 	switch( dwType )
 	{
 	case BF_PROFILE:
 		LoadString( g_hResourceDLL, IDS_DLG_CPF, pszFilter, DEFAULT_BUFFER );
 		pszExt = _T("cpf");
-		nFilters = 1;
 		break;
 	case BF_MEMPAK:
 		LoadString( g_hResourceDLL, IDS_DLG_MPKN64, pszFilter, DEFAULT_BUFFER );
-		if( !fSave )
-		{
-			LoadString( g_hResourceDLL, IDS_DLG_MPCHOOSE, szTitle, ARRAYSIZE(szTitle) );
-			pszTitle = szTitle;
-			dwFlags = OFN_HIDEREADONLY;
-		}
 		pszExt = _T("mpk");
-		nFilters = 2;
 		break;
 	case BF_NOTE:
 		LoadString( g_hResourceDLL, IDS_DLG_A64, pszFilter, DEFAULT_BUFFER );
 		pszExt = _T("a64");
-		nFilters = 1;
 		break;
 	case BF_GBROM:
 		LoadString( g_hResourceDLL, IDS_DLG_GBGBC, pszFilter, DEFAULT_BUFFER );
 		pszExt = _T("gb");
-		nFilters = 1;
 		break;
 	case BF_GBSAVE:
 		LoadString( g_hResourceDLL, IDS_DLG_SVSAV, pszFilter, DEFAULT_BUFFER );
 		pszExt = _T("sv");
-		nFilters = 1;
 		break;
 	case BF_SHORTCUTS:
 		LoadString( g_hResourceDLL, IDS_DLG_SC, pszFilter, DEFAULT_BUFFER );
 		pszExt = _T("sc");
-		nFilters = 1;
 		break;
 	default:
 		return false;
 	}
 
-	for ( ; nFilters > 0; nFilters--) {
-		pszTemp += _tcslen(pszTemp);
-		pszTemp += 1;
-		pszTemp += _tcslen(pszTemp);
-		pszTemp += 1;
-	}
-	*pszTemp = _T('\0');
-
-	dwFlags |= OFN_NOCHANGEDIR;
+	if (!pszFilter[0])
+		return false;
+	const TCHAR* open = _tcsrchr(pszFilter, _T('('));
+	const TCHAR* close = _tcsrchr(pszFilter, _T(')'));
+	const std::basic_string<TCHAR> pattern = open && close && open < close
+		? std::basic_string<TCHAR>(open + 1, close) : _T("*");
 
 	TCHAR szFileName[MAX_PATH+1] = _T(""),
 		  szInitialDir[MAX_PATH+1] = _T(""),
 		  *pcSlash;
 
 
-	if( pszFileName[1] == _T(':') || ( pszFileName[1] == _T('\\') && pszFileName[0] == _T('\\') ))
+	if (IsAbsolutePath(pszFileName))
 	{
 		lstrcpyn( szInitialDir, pszFileName, ARRAYSIZE(szInitialDir) );
-		pcSlash = _tcsrchr( szInitialDir, _T('\\') );
+		pcSlash = _tcsrchr( szInitialDir, PATH_SLASH );
 		if( pcSlash )
 		{
 			*pcSlash = _T('\0');
@@ -1169,12 +1194,41 @@ bool BrowseFile( HWND hDlg, TCHAR *pszFileName, DWORD dwType, bool fSave )
 	}
 
 
-	OPENFILENAME oFile;
+#ifdef DOWS
+	const auto& api = Luna::gWinEscape;
+	if (fSave ? !api.SaveFileDialog : !api.OpenFileDialog)
+		return false;
+	LunaWinEscapeFilter filter{pszFilter, pattern.c_str()};
+	const size_t length = fSave
+		? api.SaveFileDialog(hDlg, &filter, 1, szFileName, szInitialDir, szFileName, MAX_PATH)
+		: api.OpenFileDialog(hDlg, dwType != BF_MEMPAK, &filter, 1, szInitialDir, szFileName, MAX_PATH);
+	if (!length || length >= MAX_PATH)
+		return false;
+	const char* slash = strrchr(szFileName, PATH_SLASH);
+	if (fSave && !strchr(slash ? slash + 1 : szFileName, '.'))
+	{
+		if (length + strlen(pszExt) + 1 >= MAX_PATH)
+			return false;
+		snprintf(szFileName + length, MAX_PATH - length, ".%s", pszExt);
+	}
+#else
+	if (!fSave && dwType == BF_MEMPAK)
+	{
+		LoadString(g_hResourceDLL, IDS_DLG_MPCHOOSE, szTitle, ARRAYSIZE(szTitle));
+		pszTitle = szTitle;
+		dwFlags &= ~OFN_FILEMUSTEXIST;
+	}
+	// OPENFILENAME expects pairs of null-terminated labels and patterns.
+	std::basic_string<TCHAR> filter(pszFilter);
+	filter += _T('\0');
+	filter += pattern;
+	filter += _T('\0');
+	OPENFILENAME oFile{};
 
 	oFile.lStructSize		= sizeof (OPENFILENAME);
 	oFile.hwndOwner			= hDlg;
 	oFile.hInstance			= NULL;
-	oFile.lpstrFilter		= pszFilter;
+	oFile.lpstrFilter		= filter.c_str();
 	oFile.lpstrCustomFilter	= NULL;
 	oFile.nMaxCustFilter	= 0;
 	oFile.nFilterIndex		= 0;
@@ -1203,6 +1257,7 @@ bool BrowseFile( HWND hDlg, TCHAR *pszFileName, DWORD dwType, bool fSave )
 			return false;
 	}
 
+#endif
 	lstrcpy( pszFileName, szFileName );
 	SaveLastBrowseDir( szFileName, dwType );
 	return true;
@@ -1270,7 +1325,6 @@ bool WriteMemPakFile( TCHAR *pszMemPakFile, BYTE *aMemPak, bool fCreate )
 	return false;
 }
 
-extern char gPluginConfigDir[MAX_PATH];
 
 // Build paths for the new plugin-specific configuration file. The legacy file is
 // retained as a read-only migration source so both plugin versions can coexist.
@@ -1282,7 +1336,7 @@ static void BuildConfigFilename(TCHAR szFilename[MAX_PATH], LPCTSTR pszFilename)
 #ifdef _UNICODE
 		MultiByteToWideChar(CP_ACP, 0, gPluginConfigDir, -1, szFilename, MAX_PATH);
 #else
-		strcpy_s(szFilename, MAX_PATH, gPluginConfigDir);
+		lstrcpyn(szFilename, gPluginConfigDir, MAX_PATH);
 #endif
 	}
 	else
@@ -1290,8 +1344,16 @@ static void BuildConfigFilename(TCHAR szFilename[MAX_PATH], LPCTSTR pszFilename)
 		SHGetFolderPath(NULL, CSIDL_APPDATA, NULL, 0, szFilename);
 	}
 
-	_tcscat_s(szFilename, MAX_PATH, _T("\\"));
-	_tcscat_s(szFilename, MAX_PATH, pszFilename);
+	const size_t length = _tcslen(szFilename);
+	const bool needsSlash = length && szFilename[length - 1] != PATH_SLASH;
+	if (length + needsSlash + _tcslen(pszFilename) >= MAX_PATH)
+	{
+		szFilename[0] = 0;
+		return;
+	}
+	if (needsSlash)
+		szFilename[length] = PATH_SLASH;
+	lstrcpyn(szFilename + length + needsSlash, pszFilename, MAX_PATH - length - needsSlash);
 }
 
 static void MigrateLegacyConfigIfNeeded()
@@ -1304,7 +1366,12 @@ static void MigrateLegacyConfigIfNeeded()
 	if (!CheckFileExists(newFilename) && CheckFileExists(legacyFilename))
 	{
 		// Keep migration quiet: DebugWriteA expands to a line comment in release builds.
+#ifdef DOWS
+		std::error_code error;
+		std::filesystem::copy_file(legacyFilename, newFilename, error);
+#else
 		CopyFile(legacyFilename, newFilename, TRUE);
+#endif
 	}
 }
 
@@ -1347,18 +1414,18 @@ void LoadInputBackendSetting()
 			int port = 0;
 			char* equals = strchr(line, '=');
 			const bool legacySDLKey = _strnicmp(line, "SDLPortID", 9) == 0;
-			if (equals && (sscanf_s(line, "PortDeviceID%d", &port) == 1 || sscanf_s(line, "SDLPortID%d", &port) == 1) && port >= 1 && port <= 4)
+			if (equals && (sscanf(line, "PortDeviceID%d", &port) == 1 || sscanf(line, "SDLPortID%d", &port) == 1) && port >= 1 && port <= 4)
 			{
 				if (legacySDLKey && equals[1] && _strnicmp(equals + 1, "SDL:", 4) != 0)
-					_snprintf_s(g_aszPortDeviceIdentity[port - 1], MAX_PATH + 8, _TRUNCATE, "SDL:%s", equals + 1);
+					snprintf(g_aszPortDeviceIdentity[port - 1], MAX_PATH + 8, "SDL:%s", equals + 1);
 				else
-					strncpy_s(g_aszPortDeviceIdentity[port - 1], MAX_PATH + 8, equals + 1, _TRUNCATE);
+					snprintf(g_aszPortDeviceIdentity[port - 1], MAX_PATH + 8, "%s", equals + 1);
 			}
 		}
 		else if (inGeneral && _strnicmp(line, "SDLPort", 7) == 0)
 		{
 			int port = 0, slot = 0;
-			if (sscanf_s(line, "SDLPort%d=%d", &port, &slot) == 2 &&
+			if (sscanf(line, "SDLPort%d=%d", &port, &slot) == 2 &&
 				port >= 1 && port <= 4 && slot >= 0 && slot <= 3)
 				g_abSDLPortIndex[port - 1] = (BYTE)slot;
 		}
@@ -1552,16 +1619,16 @@ LANGID GetLanguageFromINI()
 // both the following functions assume the buffer is big enough
 inline void GUIDtoStringA( char * szGUIDbuf, const GUID guid )
 {
-	_snprintf( szGUIDbuf, GUID_STRINGLENGTH + 1, "{%08.8lX-%04.4hX-%04.4hX-%02.2X%02.2X-%02.2X%02.2X%02.2X%02.2X%02.2X%02.2X}", guid.Data1, guid.Data2, guid.Data3, guid.Data4[0], guid.Data4[1], guid.Data4[2], guid.Data4[3], guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
+	snprintf( szGUIDbuf, GUID_STRINGLENGTH + 1, "{%08.8lX-%04.4hX-%04.4hX-%02.2X%02.2X-%02.2X%02.2X%02.2X%02.2X%02.2X%02.2X}", static_cast<unsigned long>(guid.Data1), guid.Data2, guid.Data3, guid.Data4[0], guid.Data4[1], guid.Data4[2], guid.Data4[3], guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
 }
 
 inline bool StringtoGUIDA( LPGUID guid, const char * szGUIDbuf )
 {
-	short unsigned int lastbyte;
-	int blah = sscanf(szGUIDbuf, "{%08lX-%04hX-%04hX-%02hX%02hX-%02hX%02hX%02hX%02hX%02hX%02hX}", &guid->Data1, &guid->Data2, &guid->Data3, &guid->Data4[0], &guid->Data4[1], &guid->Data4[2], &guid->Data4[3], &guid->Data4[4], &guid->Data4[5], &guid->Data4[6], &lastbyte);
+	unsigned long first;
+	int blah = sscanf(szGUIDbuf, "{%08lX-%04hX-%04hX-%02hhX%02hhX-%02hhX%02hhX%02hhX%02hhX%02hhX%02hhX}", &first, &guid->Data2, &guid->Data3, &guid->Data4[0], &guid->Data4[1], &guid->Data4[2], &guid->Data4[3], &guid->Data4[4], &guid->Data4[5], &guid->Data4[6], &guid->Data4[7]);
 	if (blah == 11)
 	{
-        guid->Data4[7] = (BYTE)lastbyte;
+        guid->Data1 = static_cast<DWORD>(first);
 		return true;
 	}
 	else
@@ -1767,9 +1834,9 @@ void FormatModifiersBlock(string * strMouse, string strDevs[], string * strNull,
 	}
 }
 
-unsigned long djbHash(const char *str)
+DWORD djbHash(const char *str)
 {
-    unsigned long hash = 5381;
+    DWORD hash = 5381;
     int c;
 
     while ((c = *str++))

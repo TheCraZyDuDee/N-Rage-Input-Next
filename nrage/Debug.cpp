@@ -140,7 +140,7 @@ void _WriteDatasA( LPCSTR Header, const int Control, LPCBYTE Data, const HRESULT
 			const int index = i + j;
 			const int pos = j * 2 + (j >= 4 ? 1 : 0);
 			if (index < iEnd)
-				_snprintf(szLine + pos, sizeof(szLine) - pos, "%02X", Data[index]);
+				snprintf(szLine + pos, sizeof(szLine) - pos, "%02X", Data[index]);
 			else
 			{
 				szLine[pos] = ' ';

@@ -7,8 +7,12 @@
 //
 // Generated from the TEXTINCLUDE 2 resource.
 //
+#ifdef DOWS
+#include <winresrc.h>
+#else
 #include <windows.h>
 #include <winres.h>
+#endif
 
 /////////////////////////////////////////////////////////////////////////////
 #undef APSTUDIO_READONLY_SYMBOLS
@@ -554,8 +558,8 @@ END
 //
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 2,5,0,0
- PRODUCTVERSION 2,5,0,0
+ FILEVERSION 2,6,0,0
+ PRODUCTVERSION 2,6,0,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS 0x1L
@@ -572,12 +576,12 @@ BEGIN
         BEGIN
             VALUE "Comments", "Release Version"
             VALUE "FileDescription", "N-Rage Input Next - N64 Emulator Input Plugin"
-            VALUE "FileVersion", "2.5.0"
+            VALUE "FileVersion", "2.6.0"
             VALUE "InternalName", "NRage_Input_Next"
             VALUE "LegalCopyright", "Copyright � 2001-2011 N-Rage, compiled under GPL licensing"
             VALUE "OriginalFilename", "NRage_Input_Next.dll"
             VALUE "ProductName", "N-Rage Input Next"
-            VALUE "ProductVersion", "2.5.0"
+            VALUE "ProductVersion", "2.6.0"
         END
     END
     BLOCK "VarFileInfo"

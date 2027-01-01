@@ -28,6 +28,17 @@
 #include <string>
 using std::string;
 
+#ifdef DOWS
+constexpr TCHAR PATH_SLASH = '/';
+inline bool IsAbsolutePath(LPCTSTR path) { return path[0] == PATH_SLASH; }
+#else
+constexpr TCHAR PATH_SLASH = _T('\\');
+inline bool IsAbsolutePath(LPCTSTR path)
+{
+	return path[0] && (path[1] == ':' || (path[0] == PATH_SLASH && path[1] == PATH_SLASH));
+}
+#endif
+
 bool GetDirectory( LPTSTR pszDirectory, WORD wDirID );
 bool CheckFileExists( LPCTSTR FileName );
 void GetAbsoluteFileName( LPTSTR szAbsolute, LPCTSTR szFileName, const WORD wDirID );
@@ -50,7 +61,7 @@ bool LoadProfileFromResource( int indexController, bool bIsInterface );
 bool LoadShortcutsFromResource( bool bIsInterface );
 inline void GUIDtoStringA( char * szGUIDbuf, const GUID guid );
 inline bool StringtoGUIDA( LPGUID guid, const char * szGUIDbuf );
-unsigned long djbHash(const char *str);
+DWORD djbHash(const char *str);
 
 #ifdef _UNICODE
 #define TCHAR_TO_CHAR(x,y,z)	wcstombs(x,y,z)

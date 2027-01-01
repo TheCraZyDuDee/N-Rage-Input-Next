@@ -46,8 +46,8 @@ static void ReportSDLBackendFailure(HWND owner)
 {
 	const char* detail = SDLGamepadBackend::LastError();
 	char message[768];
-	_snprintf_s(message, sizeof(message), _TRUNCATE,
-		"SDL gamepad initialization failed.\n\n%s\n\nCheck that SDL3.dll is available. DirectInput devices remain available; SDL gamepads could not be added.",
+	snprintf(message, sizeof(message),
+		"SDL gamepad initialization failed.\n\n%s\n\nCheck that the SDL3 runtime is available. DirectInput devices remain available; SDL gamepads could not be added.",
 		(detail && *detail) ? detail : "No SDL gamepad could be registered.");
 	MessageBoxA(owner, message, "N-Rage Input Next - SDL backend", MB_OK | MB_ICONWARNING);
 }
@@ -163,7 +163,9 @@ EXPORT void CALL GetDllInfo ( PLUGIN_INFO* PluginInfo )
 {
 	DebugWriteA("CALLED: GetDllInfo\n");
 	strncpy(PluginInfo->Name, "N-Rage Input Next " VERSIONNUMBER
-#ifndef _UNICODE
+#ifdef DOWS
+		"-Linux"
+#elif !defined(_UNICODE)
 		"-ANSI"
 #endif
 #ifdef _DEBUG
@@ -684,7 +686,9 @@ EXPORT void CALL ReadController( int Control, BYTE * Command )
 				GetDeviceDatas();
 				CheckShortcuts();
 			}
-			GetNControllerInput( Control, (DWORD*)&Command[3] );
+			DWORD keys;
+			GetNControllerInput(Control, &keys);
+			memcpy(&Command[3], &keys, sizeof(keys));
 		}
 		break;
 		
@@ -889,6 +893,15 @@ extern "C" EXPORT void CALL PluginLoaded(void)
 			*gPluginConfigDir = '\0';
 	}
 }
+
+#ifdef DOWS
+extern "C" EXPORT void CALL LunaRegisterWinEscapeApi(const LunaWinEscapeApi* api)
+{
+	Luna::gWinEscape = {};
+	if (api && api->size >= sizeof(LunaWinEscapeApi))
+		Luna::gWinEscape = *api;
+}
+#endif
 
 extern "C" EXPORT void CALL LunaSetExCommandHandler(LunaExCommandFn fn)
 {

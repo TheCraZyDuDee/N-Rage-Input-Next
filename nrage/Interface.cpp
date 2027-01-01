@@ -25,6 +25,7 @@
 #include <windows.h>
 #include <Commctrl.h>
 #include <stdio.h>
+#include <stddef.h>
 #include "NRagePluginV2.h"
 #include "DirectInput.h"
 #include "SDLGamepadBackend.h"
@@ -323,7 +324,7 @@ INT_PTR CALLBACK MainDlgProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lParam
 			SendMessage( hDlgItem, CB_SETITEMDATA, j, 0 );
 
 			GetModuleFileName( NULL, szBuffer, MAX_PATH );
-			pSlash = _tcsrchr( szBuffer, '\\' );
+			pSlash = _tcsrchr( szBuffer, PATH_SLASH );
 			_tcscpy(pSlash + 1, _T("NRage-Language-*.dll"));
 
 			// Search for any file available called NRage-Language-XXXX.dll (where X is numbers)
@@ -446,7 +447,7 @@ static bool FindXInputFriendlyName(TCHAR* name, size_t nameCapacity)
 		if (!MultiByteToWideChar(CP_UTF8, 0, deviceName, -1, candidate, ARRAYSIZE(candidate)))
 			continue;
 #else
-		strncpy_s(candidate, ARRAYSIZE(candidate), deviceName, _TRUNCATE);
+		snprintf(candidate, ARRAYSIZE(candidate), "%s", deviceName);
 #endif
 		++connectedSDL;
 		lstrcpyn(uniqueName, candidate, ARRAYSIZE(uniqueName));
@@ -489,9 +490,9 @@ static void UpdateSDLDeviceSelector(HWND hDlg)
 			if (XInputGetState(device->bXInputIndex, &state) != ERROR_SUCCESS) continue;
 			TCHAR friendlyName[MAX_PATH] = { 0 };
 			if (FindXInputFriendlyName(friendlyName, ARRAYSIZE(friendlyName)))
-				_stprintf_s(labelText, ARRAYSIZE(labelText), _T("XInput - %s"), friendlyName);
+				_sntprintf(labelText, ARRAYSIZE(labelText), _T("XInput - %s"), friendlyName);
 			else
-				_stprintf_s(labelText, ARRAYSIZE(labelText), _T("XInput - Controller %d"), device->bXInputIndex + 1);
+				_sntprintf(labelText, ARRAYSIZE(labelText), _T("XInput - Controller %d"), device->bXInputIndex + 1);
 		}
 		else if (device->bSDLDevice)
 		{
@@ -508,10 +509,10 @@ static void UpdateSDLDeviceSelector(HWND hDlg)
 #ifdef _UNICODE
 				MultiByteToWideChar(CP_UTF8, 0, deviceName, -1, displayName, ARRAYSIZE(displayName));
 #else
-				strncpy_s(displayName, ARRAYSIZE(displayName), deviceName, _TRUNCATE);
+				snprintf(displayName, ARRAYSIZE(displayName), "%s", deviceName);
 #endif
 			}
-			_stprintf_s(labelText, ARRAYSIZE(labelText), _T("SDL - %s"), displayName);
+			_sntprintf(labelText, ARRAYSIZE(labelText), _T("SDL - %s"), displayName);
 		}
 		else
 		{
@@ -519,9 +520,9 @@ static void UpdateSDLDeviceSelector(HWND hDlg)
 			if ((type != DI8DEVTYPE_GAMEPAD && type != DI8DEVTYPE_JOYSTICK) || !device->didHandle || device->bXInputDevice)
 				continue;
 			if (device->bProductCounter > 0)
-				_stprintf_s(labelText, ARRAYSIZE(labelText), _T("DirectInput - %s (%d)"), device->szProductName, device->bProductCounter);
+				_sntprintf(labelText, ARRAYSIZE(labelText), _T("DirectInput - %s (%d)"), device->szProductName, device->bProductCounter);
 			else
-				_stprintf_s(labelText, ARRAYSIZE(labelText), _T("DirectInput - %s"), device->szProductName);
+				_sntprintf(labelText, ARRAYSIZE(labelText), _T("DirectInput - %s"), device->szProductName);
 		}
 		if (!FormatInputDeviceIdentity(device, identity, sizeof(identity)))
 			continue;
@@ -659,14 +660,14 @@ INT_PTR CALLBACK ControllerTabProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 				LRESULT deviceIndex = SendMessage(hDlgItem, CB_GETITEMDATA, selected, 0);
 				if (deviceIndex == -1)
 				{
-					strncpy_s(g_ivConfig->PortDeviceIdentity[g_ivConfig->ChosenTab], MAX_PATH + 8, "DEFAULT", _TRUNCATE);
+					snprintf(g_ivConfig->PortDeviceIdentity[g_ivConfig->ChosenTab], MAX_PATH + 8, "%s", "DEFAULT");
 				}
 				else if (deviceIndex >= 0 && deviceIndex < g_nDevices)
 				{
 					char identity[MAX_PATH + 8] = { 0 };
 					if (FormatInputDeviceIdentity(&g_devList[deviceIndex], identity, sizeof(identity)))
 					{
-						strncpy_s(g_ivConfig->PortDeviceIdentity[g_ivConfig->ChosenTab], MAX_PATH + 8, identity, _TRUNCATE);
+						snprintf(g_ivConfig->PortDeviceIdentity[g_ivConfig->ChosenTab], MAX_PATH + 8, "%s", identity);
 						if (g_devList[deviceIndex].bSDLDevice)
 							g_ivConfig->SDLPortIndex[g_ivConfig->ChosenTab] = g_devList[deviceIndex].bSDLIndex;
 					}
@@ -2773,7 +2774,7 @@ INT_PTR CALLBACK RumblePakProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM lPar
 					iSDLTestSlot = selectedSDLSlot;
 					bSDLTestByIdentity = hasIdentity;
 					bSDLTestActive = true;
-					strncpy_s(szSDLTestIdentity, MAX_PATH, hasIdentity ? rawSDLIdentity : "", _TRUNCATE);
+					snprintf(szSDLTestIdentity, MAX_PATH, "%s", hasIdentity ? rawSDLIdentity : "");
 					SetTimer(hDlg, 0x4E52, 750, NULL);
 					DebugWriteA("SDL rumble test started at %u%% strength\n", pcController->bRumbleStrength);
 				}
@@ -3419,7 +3420,7 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 		// MemPak Directory
 		lstrcpyn(szBuffer, g_aszDefFolders[DIRECTORY_MEMPAK], MAX_PATH);
 
-		if( szBuffer[0] != 0 && ( szBuffer[1] == ':' || ( szBuffer[1] == '\\' &&  szBuffer[0] == '\\' )))
+		if (IsAbsolutePath(szBuffer))
 		{
 
 			CheckDlgButton( hDlg, IDC_MEMPAK_ABS, BST_CHECKED );
@@ -3428,7 +3429,7 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 			if( !_tcsncmp( szBuffer, szApplication, i ))
 			{
 				TCHAR *pcSub = &szBuffer[i];
-				pcSlash = _tcsrchr( pcSub, _T('\\') );
+				pcSlash = _tcsrchr( pcSub, PATH_SLASH );
 				if( pcSlash && ( pcSlash[1] == '\0' )) *pcSlash = '\0';
 				SendMessage( GetDlgItem( hDlg, IDC_MEMPAK_REL_EDIT ), WM_SETTEXT, 0, (LPARAM)pcSub );
 			}
@@ -3447,14 +3448,14 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 
 
 		GetDirectory( szBuffer, DIRECTORY_MEMPAK );
-		pcSlash = _tcsrchr( szBuffer, '\\' );
+		pcSlash = _tcsrchr( szBuffer, PATH_SLASH );
 		if( pcSlash && ( pcSlash[1] == '\0' )) *pcSlash = '\0';
 		SendMessage( GetDlgItem( hDlg, IDC_MEMPAK_ABS_EDIT ), WM_SETTEXT, 0, (LPARAM)szBuffer );
 
 		// GBRom Directory
 		lstrcpyn(szBuffer, g_aszDefFolders[DIRECTORY_GBROMS], MAX_PATH);
 
-		if( szBuffer[0] != 0 && ( szBuffer[1] == _T(':') || ( szBuffer[1] == _T('\\') &&  szBuffer[0] == _T('\\') )))
+		if (IsAbsolutePath(szBuffer))
 		{
 			CheckDlgButton( hDlg, IDC_GBROM_ABS, BST_CHECKED );
 
@@ -3462,7 +3463,7 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 			if( !_tcsncmp( szBuffer, szApplication, i ))
 			{
 				TCHAR *pcSub = &szBuffer[i];
-				pcSlash = _tcsrchr( pcSub, _T('\\') );
+				pcSlash = _tcsrchr( pcSub, PATH_SLASH );
 				if( pcSlash && ( pcSlash[1] == '\0' )) *pcSlash = '\0';
 				SendMessage( GetDlgItem( hDlg, IDC_GBROM_REL_EDIT ), WM_SETTEXT, 0, (LPARAM)szBuffer );
 			}
@@ -3480,7 +3481,7 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 		}
 
 		GetDirectory( szBuffer, DIRECTORY_GBROMS );
-		pcSlash = _tcsrchr( szBuffer, _T('\\') );
+		pcSlash = _tcsrchr( szBuffer, PATH_SLASH );
 		if( pcSlash && ( pcSlash[1] == _T('\0') )) *pcSlash = '\0';
 		SendMessage( GetDlgItem( hDlg, IDC_GBROM_ABS_EDIT ), WM_SETTEXT, 0, (LPARAM)szBuffer );
 
@@ -3497,7 +3498,7 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 		}
 		else
 		{
-			if( szBuffer[0] != 0 && ( szBuffer[1] == _T(':') || ( szBuffer[1] == _T('\\') &&  szBuffer[0] == _T('\\') )))
+			if (IsAbsolutePath(szBuffer))
 			{
 				CheckDlgButton( hDlg, IDC_GBSAVE_ABS, BST_CHECKED );
 
@@ -3505,7 +3506,7 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 				if( !_tcsncmp( szBuffer, szApplication, i ))
 				{
 					TCHAR *pcSub = &szBuffer[i];
-					pcSlash = _tcsrchr( pcSub, '\\' );
+					pcSlash = _tcsrchr( pcSub, PATH_SLASH );
 					if( pcSlash && ( pcSlash[1] == '\0' )) *pcSlash = '\0';
 					SendMessage( GetDlgItem( hDlg, IDC_GBSAVE_REL_EDIT ), WM_SETTEXT, 0, (LPARAM)szBuffer );
 				}
@@ -3525,7 +3526,7 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 
 
 		GetDirectory( szBuffer, DIRECTORY_GBSAVES );
-		pcSlash = _tcsrchr( szBuffer, _T('\\') );
+		pcSlash = _tcsrchr( szBuffer, PATH_SLASH );
 		if( pcSlash && ( pcSlash[1] == _T('\0') )) *pcSlash = '\0';
 		SendMessage( GetDlgItem( hDlg, IDC_GBSAVE_ABS_EDIT ), WM_SETTEXT, 0, (LPARAM)szBuffer );
 
@@ -3571,7 +3572,9 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 			if( BrowseFolders( hDlg, NULL, szBuffer ))
 			{
 				i = lstrlen( szApplication );
-				lstrcpyn( szBuffer, &szBuffer[i], ARRAYSIZE(szBuffer) ); // HACK: The lstrcpyn function has an undefined behavior if source and destination buffers overlap.
+				if (_tcsncmp(szBuffer, szApplication, i) != 0)
+					return TRUE;
+				MoveMemory(szBuffer, szBuffer + i, (_tcslen(szBuffer + i) + 1) * sizeof(TCHAR));
 				SendMessage( GetDlgItem( hDlg, IDC_MEMPAK_REL_EDIT ), WM_SETTEXT, 0, (LPARAM)szBuffer );
 			}
 			return TRUE;
@@ -3582,7 +3585,9 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 			if( BrowseFolders( hDlg, NULL, szBuffer ))
 			{
 				i = lstrlen( szApplication );
-				lstrcpyn( szBuffer, &szBuffer[i], ARRAYSIZE(szBuffer) ); // HACK: The lstrcpyn function has an undefined behavior if source and destination buffers overlap.
+				if (_tcsncmp(szBuffer, szApplication, i) != 0)
+					return TRUE;
+				MoveMemory(szBuffer, szBuffer + i, (_tcslen(szBuffer + i) + 1) * sizeof(TCHAR));
 				SendMessage( GetDlgItem( hDlg, IDC_GBROM_REL_EDIT ), WM_SETTEXT, 0, (LPARAM)szBuffer );
 			}
 			return TRUE;
@@ -3593,7 +3598,9 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 			if( BrowseFolders( hDlg, NULL, szBuffer ))
 			{
 				i = lstrlen( szApplication );
-				lstrcpyn( szBuffer, &szBuffer[i], ARRAYSIZE(szBuffer) ); // HACK: The lstrcpyn function has an undefined behavior if source and destination buffers overlap.
+				if (_tcsncmp(szBuffer, szApplication, i) != 0)
+					return TRUE;
+				MoveMemory(szBuffer, szBuffer + i, (_tcslen(szBuffer + i) + 1) * sizeof(TCHAR));
 				SendMessage( GetDlgItem( hDlg, IDC_GBSAVE_REL_EDIT ), WM_SETTEXT, 0, (LPARAM)szBuffer );
 			}
 			return TRUE;
@@ -3602,11 +3609,15 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 			if( IsDlgButtonChecked( hDlg, IDC_MEMPAK_ABS ) == BST_CHECKED )
 			{
 				SendMessage( GetDlgItem( hDlg, IDC_MEMPAK_ABS_EDIT ), WM_GETTEXT, ARRAYSIZE(szApplication), (LPARAM)szApplication );
+#ifdef DOWS
+				lstrcpyn(szBuffer, szApplication, ARRAYSIZE(szBuffer));
+#else
 				GetFullPathName( szApplication, ARRAYSIZE(szBuffer), szBuffer, &pcSlash );
+#endif
 			}
 			else
 				SendMessage( GetDlgItem( hDlg, IDC_MEMPAK_REL_EDIT ), WM_GETTEXT, ARRAYSIZE(szBuffer), (LPARAM)szBuffer );
-			pcSlash = _tcsrchr( szBuffer, '\\' );
+			pcSlash = _tcsrchr( szBuffer, PATH_SLASH );
 			if( pcSlash && ( pcSlash[1] == '\0' ))
 				*pcSlash = '\0';
 
@@ -3618,11 +3629,15 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 			if( IsDlgButtonChecked( hDlg, IDC_GBROM_ABS ) == BST_CHECKED )
 			{
 				SendMessage( GetDlgItem( hDlg, IDC_GBROM_ABS_EDIT ), WM_GETTEXT, ARRAYSIZE(szApplication), (LPARAM)szApplication );
+#ifdef DOWS
+				lstrcpyn(szBuffer, szApplication, ARRAYSIZE(szBuffer));
+#else
 				GetFullPathName( szApplication, ARRAYSIZE(szBuffer), szBuffer, &pcSlash );
+#endif
 			}
 			else
 				SendMessage( GetDlgItem( hDlg, IDC_GBROM_REL_EDIT ), WM_GETTEXT, ARRAYSIZE(szBuffer), (LPARAM)szBuffer );
-			pcSlash = _tcsrchr( szBuffer, '\\' );
+			pcSlash = _tcsrchr( szBuffer, PATH_SLASH );
 			if( pcSlash && ( pcSlash[1] == '\0' )) *pcSlash = '\0';
 
 			if( !lstrcmp( szBuffer, STRING_DEF_GBROMFILE ))
@@ -3635,13 +3650,17 @@ INT_PTR CALLBACK FoldersDialogProc( HWND hDlg, UINT uMsg, WPARAM wParam, LPARAM 
 				if( IsDlgButtonChecked( hDlg, IDC_GBSAVE_ABS ) == BST_CHECKED )
 				{
 					SendMessage( GetDlgItem( hDlg, IDC_GBSAVE_ABS_EDIT ), WM_GETTEXT, ARRAYSIZE(szApplication), (LPARAM)szApplication );
+#ifdef DOWS
+					lstrcpyn(szBuffer, szApplication, ARRAYSIZE(szBuffer));
+#else
 					GetFullPathName( szApplication, ARRAYSIZE(szBuffer), szBuffer, &pcSlash );
+#endif
 				}
 				else
 					SendMessage( GetDlgItem( hDlg, IDC_GBSAVE_REL_EDIT ), WM_GETTEXT, ARRAYSIZE(szBuffer), (LPARAM)szBuffer );
 			}
 
-			pcSlash = _tcsrchr( szBuffer, _T('\\') );
+			pcSlash = _tcsrchr( szBuffer, PATH_SLASH );
 			if( pcSlash && ( pcSlash[1] == '\0' )) *pcSlash = '\0';
 
 			if( !lstrcmp( szBuffer, STRING_DEF_GBROMSAVE ))
@@ -3832,6 +3851,7 @@ bool GetButtonText( const BUTTON &btnButton, LPTSTR Buffer )
 		LoadString( g_hResourceDLL, iGamepad[btnButton.bOffset], buff, 16 );
 		wsprintf(Text[1], buff, btnButton.bOffset - 5 );
 		Text[2] = AxeID[btnButton.bAxisID];
+		break;
 	case DT_JOYPOV:
 		LoadString( g_hResourceDLL, iDevice[1], Text[0], 16 );
 		LoadString( g_hResourceDLL, iGamepad[btnButton.bOffset], buff, 16 );
@@ -3933,53 +3953,31 @@ DWORD ScanMouse( LPDEVICE lpDevice, LPDWORD lpdwCounter, LPBUTTON pButton )
 		lpDevice->didHandle->GetDeviceState( sizeof(DIMOUSESTATE2), &dm_Current );
 	}
 
+	// Binding offsets are indices of 32-bit DirectInput fields, even on LP64.
+	const LONG axes[] = {dm_Current.lX, dm_Current.lY, dm_Current.lZ};
+	for (BYTE i = 0; i < ARRAYSIZE(axes); ++i)
+	{
+		if (axes[i] > MOUSE_THRESHOLD || axes[i] < -MOUSE_THRESHOLD)
+		{
+			pButton->bBtnType = DT_MOUSEAXE;
+			pButton->bAxisID = axes[i] > 0 ? AI_AXE_P : AI_AXE_N;
+			pButton->bOffset = i;
+			pButton->parentDevice = lpDevice;
+			return SC_SCANSUCCEED;
+		}
+	}
+
 	int iGotKey = FALSE;
-	int i = 0;
-	BYTE bAxeDirection = 0;
-	long Mouse[] ={		FIELD_OFFSET( DIMOUSESTATE2, lX ) / sizeof(long),
-						FIELD_OFFSET( DIMOUSESTATE2, lY ) / sizeof(long),
-						FIELD_OFFSET( DIMOUSESTATE2, lZ ) / sizeof(long) };
-
-	long lValue;
-
-	for( i = 0; i < ARRAYSIZE(Mouse); ++i )
+	for (BYTE i = 0; i < ARRAYSIZE(dm_Current.rgbButtons); ++i)
 	{
-		lValue =  ((long*)&dm_Current)[Mouse[i]];
-
-		if( lValue > MOUSE_THRESHOLD )
+		if (dm_Current.rgbButtons[i] != rgbInitButtons[i] && (dm_Current.rgbButtons[i] & 0x80))
 		{
 			iGotKey = SC_SCANSUCCEED;
-			bAxeDirection = AI_AXE_P;
-		}
-		if( lValue < -MOUSE_THRESHOLD )
-		{
-			iGotKey = SC_SCANSUCCEED;
-			bAxeDirection = AI_AXE_N;
-		}
-		if( iGotKey )
+			pButton->bBtnType = DT_MOUSEBUTTON;
+			pButton->bAxisID = 0;
+			pButton->bOffset = i;
+			pButton->parentDevice = lpDevice;
 			break;
-	}
-
-	if( iGotKey == SC_SCANSUCCEED )
-	{
-		pButton->bBtnType = (BYTE)DT_MOUSEAXE;
-		pButton->bAxisID = (BYTE)bAxeDirection;
-		pButton->bOffset = (BYTE)Mouse[i];
-		pButton->parentDevice = lpDevice;
-	}
-	else
-	{
-		for( i = 0; i < ARRAYSIZE( dm_Current.rgbButtons ); ++i )
-		{
-			if(( dm_Current.rgbButtons[i] != rgbInitButtons[i] ) && ( dm_Current.rgbButtons[i] & 0x80 ))
-			{
-				iGotKey = SC_SCANSUCCEED;
-				pButton->bBtnType = (BYTE)DT_MOUSEBUTTON;
-				pButton->bAxisID = (BYTE)0;
-				pButton->bOffset = (BYTE)i;
-				pButton->parentDevice = lpDevice;
-				break;
-			}
 		}
 	}
 	CopyMemory( rgbInitButtons, dm_Current.rgbButtons, sizeof(rgbInitButtons));
@@ -4032,76 +4030,52 @@ DWORD ScanGamePad ( LPDEVICE lpDevice, LPDWORD lpdwCounter, LPBUTTON pButton, in
 		return FALSE; // initial scan done; gotta wait until next time
 	}
 
-	long lAxePos = ZEROVALUE + ( RANGERELATIVE * CONFIGTHRESHOLD / 100 );
-	long lAxeNeg = ZEROVALUE - ( RANGERELATIVE * CONFIGTHRESHOLD / 100 );
-	long lValue;
+	const DIJOYSTATE& current = lpDevice->stateAs.joyState;
+	const DIJOYSTATE& initial = dj_Initial[iDeviceNumber];
+	const LONG threshold = RANGERELATIVE * CONFIGTHRESHOLD / 100;
+	// Keep the same field order as gameplay and saved profiles. Native long
+	// can span two axes on Linux, so read each DirectInput field separately.
+	const LONG movement[] = {
+		current.lX - initial.lX, current.lY - initial.lY, current.lZ - initial.lZ,
+		current.lRx - initial.lRx, current.lRy - initial.lRy, current.lRz - initial.lRz,
+		current.rglSlider[0] - initial.rglSlider[0], current.rglSlider[1] - initial.rglSlider[1]
+	};
+	constexpr BYTE sliderOffset = offsetof(DIJOYSTATE, rglSlider) / sizeof(LONG);
+	constexpr BYTE povOffset = offsetof(DIJOYSTATE, rgdwPOV) / sizeof(LONG);
+	static_assert(ARRAYSIZE(movement) == povOffset);
 
 	int iGotKey = FALSE;
-	BYTE bAxeDirection = 0;
-
-	int JoyPad[][2] ={	{ FIELD_OFFSET( DIJOYSTATE, lX ) / sizeof(long)	, DT_JOYAXE },
-						{ FIELD_OFFSET( DIJOYSTATE, lY ) / sizeof(long)	, DT_JOYAXE },
-						{ FIELD_OFFSET( DIJOYSTATE, lZ ) / sizeof(long)	, DT_JOYAXE },
-						{ FIELD_OFFSET( DIJOYSTATE, lRx ) / sizeof(long)	, DT_JOYAXE },
-						{ FIELD_OFFSET( DIJOYSTATE, lRy ) / sizeof(long)	, DT_JOYAXE },
-						{ FIELD_OFFSET( DIJOYSTATE, lRz ) / sizeof(long)	, DT_JOYAXE },
-						{ FIELD_OFFSET( DIJOYSTATE, rglSlider[0] ) / sizeof(long)	, DT_JOYSLIDER },
-						{ FIELD_OFFSET( DIJOYSTATE, rglSlider[1] ) / sizeof(long)	, DT_JOYSLIDER },
-						{ FIELD_OFFSET( DIJOYSTATE, rgdwPOV[0] ) / sizeof(long)	, DT_JOYPOV },
-						{ FIELD_OFFSET( DIJOYSTATE, rgdwPOV[1] ) / sizeof(long)	, DT_JOYPOV },
-						{ FIELD_OFFSET( DIJOYSTATE, rgdwPOV[2] ) / sizeof(long)	, DT_JOYPOV },
-						{ FIELD_OFFSET( DIJOYSTATE, rgdwPOV[3] ) / sizeof(long)	, DT_JOYPOV }	};
-
-	int i;
-
-	for( i = 0; i < ARRAYSIZE( JoyPad ); ++i )
+	for (BYTE i = 0; i < ARRAYSIZE(movement); ++i)
 	{
-		lValue =  ((long*)&lpDevice->stateAs.joyState)[JoyPad[i][0]];
-		if( lValue != ((long*)&(dj_Initial[iDeviceNumber]))[JoyPad[i][0]] )
+		if (movement[i] > threshold || movement[i] < -threshold)
 		{
-			if(( JoyPad[i][1] == DT_JOYAXE ) || ( JoyPad[i][1] == DT_JOYSLIDER ))
-			{
-				if( lValue - ((long*)&(dj_Initial[iDeviceNumber]))[JoyPad[i][0]] > lAxePos )
-				{
-					iGotKey = SC_SCANSUCCEED;
-					bAxeDirection = AI_AXE_P;
-					break;
-				}
-				else if( lValue - ((long*)&(dj_Initial[iDeviceNumber]))[JoyPad[i][0]] < lAxeNeg )
-				{
-					iGotKey = SC_SCANSUCCEED;
-					bAxeDirection = AI_AXE_N;
-					break;
-				}
-			}
-			if( JoyPad[i][1] == DT_JOYPOV && LOWORD( lValue ) != 0xFFFF )
-			{
-				iGotKey = SC_SCANSUCCEED;
-				if (( lValue > 31500 ) || ( lValue < 4500 ))
-					bAxeDirection = AI_POV_UP;
-				if (( lValue > 4500 ) && ( lValue < 13500 ))
-					bAxeDirection = AI_POV_RIGHT;
-				if (( lValue > 13500 ) && ( lValue < 22500 ))
-					bAxeDirection = AI_POV_DOWN;
-				if (( lValue > 22500 ) && ( lValue < 31500 ))
-					bAxeDirection = AI_POV_LEFT;
-				break;
-			}
+			pButton->bBtnType = i < sliderOffset ? DT_JOYAXE : DT_JOYSLIDER;
+			pButton->bAxisID = movement[i] > 0 ? AI_AXE_P : AI_AXE_N;
+			pButton->bOffset = i;
+			pButton->parentDevice = lpDevice;
+			iGotKey = SC_SCANSUCCEED;
+			break;
 		}
 	}
 
-	if( iGotKey == SC_SCANSUCCEED )
+	for (BYTE i = 0; !iGotKey && i < ARRAYSIZE(current.rgdwPOV); ++i)
 	{
-		pButton->bBtnType = (BYTE)JoyPad[i][1];
-		pButton->bAxisID = (BYTE)bAxeDirection;
-		pButton->bOffset = (BYTE)JoyPad[i][0];
+		const DWORD angle = current.rgdwPOV[i];
+		if (angle == initial.rgdwPOV[i] || LOWORD(angle) == 0xFFFF)
+			continue;
+
+		pButton->bBtnType = DT_JOYPOV;
+		pButton->bAxisID = ((angle + 4500) / 9000) % 4;
+		pButton->bOffset = povOffset + i;
 		pButton->parentDevice = lpDevice;
+		iGotKey = SC_SCANSUCCEED;
 	}
-	else
+
+	if (!iGotKey)
 	{
-		for( i = 0; i < ARRAYSIZE( lpDevice->stateAs.joyState.rgbButtons ); ++i )
+		for (BYTE i = 0; i < ARRAYSIZE(current.rgbButtons); ++i)
 		{
-			if (( lpDevice->stateAs.joyState.rgbButtons[i] & 0x80 ))
+			if (current.rgbButtons[i] & 0x80)
 			{
 				iGotKey = SC_SCANSUCCEED;
 				pButton->bBtnType = (BYTE)DT_JOYBUTTON;

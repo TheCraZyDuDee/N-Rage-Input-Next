@@ -3,8 +3,7 @@
  * Copyright (c) 2026 TheCraZyDuDee.
  * SPDX-License-Identifier: GPL-2.0-or-later
  *
- * This file is part of an experimental integration layer. SDL remains a
- * runtime dependency; load SDL3.dll beside the plugin or on the DLL search path.
+ * Windows loads SDL3.dll dynamically. Luna Linux supplies libSDL3.so.
  */
 #pragma once
 

@@ -1,6 +1,9 @@
 #pragma once
 
 #include <Windows.h>
+#ifdef DOWS
+#include "LunaWinEscapeApi.h"
+#endif
 #include "ControllerSpecs/Controller #1.1.h"
 
 enum LunaExCommand
@@ -16,5 +19,8 @@ typedef void(CALL* LunaExCommandFn)(HWND, LunaExCommand);
 namespace Luna
 {
 	extern HWND gMainWindow;
+#ifdef DOWS
+	extern LunaWinEscapeApi gWinEscape;
+#endif
 	extern LunaExCommandFn gExCommandHandler;
 }

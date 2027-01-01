@@ -1,4 +1,4 @@
-name: Windows build
+name: Windows and Linux builds
 
 on:
   push:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: windows-build-${{ github.workflow }}-${{ github.ref }}
+  group: plugin-build-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -173,9 +173,61 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  linux:
+    name: Linux x64 Debug and Release
+    runs-on: ubuntu-24.04
+    env:
+      # Match the SDK used by Luna-Project64_Linux.
+      DOWS_REVISION: 5cb7833cd24b61208dd6c8809040a6707eba4822
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Fetch Luna's dows SDK sources
+        run: |
+          git clone --no-checkout --filter=blob:none https://github.com/aglab2/dows.git "$RUNNER_TEMP/dows"
+          git -C "$RUNNER_TEMP/dows" checkout --detach "$DOWS_REVISION"
+          git -C "$RUNNER_TEMP/dows" -c url.https://github.com/.insteadOf=git@github.com: \
+            submodule update --init --recursive --depth 1
+
+      - name: Build the SDK with its Linux toolchain
+        run: |
+          docker build -t nrage-dows "$RUNNER_TEMP/dows"
+          docker run --rm --user "$(id -u):$(id -g)" -v "$RUNNER_TEMP/dows:/workspace" \
+            nrage-dows bash scripts/bundle-release.sh
+
+      - name: Build and package the Linux plugins
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$GITHUB_WORKSPACE:/workspace" -v "$RUNNER_TEMP/dows/dows-release:/opt/dows:ro" \
+            nrage-dows bash -eu -c '
+              for config in Debug Release; do
+                cmake -S linux -B "build-linux-$config" -DCMAKE_BUILD_TYPE="$config" \
+                  -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DDOWS=/opt/dows
+                cmake --build "build-linux-$config" --parallel
+                cmake --install "build-linux-$config" --prefix "package/Linux-x64-$config"
+              done'
+
+      - name: Upload Linux x64 Debug download
+        uses: actions/upload-artifact@v4
+        with:
+          name: N-Rage-Input-Next-Linux-x64-Debug
+          path: package/Linux-x64-Debug/*
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Linux x64 Release download
+        uses: actions/upload-artifact@v4
+        with:
+          name: N-Rage-Input-Next-Linux-x64-Release
+          path: package/Linux-x64-Release/*
+          if-no-files-found: error
+          retention-days: 14
+
   publish-nightly:
     name: Publish latest nightly pre-release
-    needs: build
+    needs: [build, linux]
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: windows-latest
     permissions:
@@ -200,7 +252,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          $configs = @('Win32-Debug', 'Win32-Release', 'x64-Debug', 'x64-Release')
+          $configs = @('Win32-Debug', 'Win32-Release', 'x64-Debug', 'x64-Release', 'Linux-x64-Debug', 'Linux-x64-Release')
           foreach ($config in $configs) {
             $artifact = Join-Path 'artifacts' "N-Rage-Input-Next-$config"
             if (-not (Test-Path $artifact)) { throw "Missing build artifact: $artifact" }

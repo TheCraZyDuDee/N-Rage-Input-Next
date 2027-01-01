@@ -3,8 +3,7 @@
  * Copyright (c) 2026 TheCraZyDuDee.
  * SPDX-License-Identifier: GPL-2.0-or-later
  *
- * SDL is dynamically loaded so this translation unit does not require SDL3.lib.
- * SDL3 headers are required at build time and SDL3.dll at runtime.
+ * Windows loads SDL3.dll dynamically. Luna Linux links to the host SDL3 runtime.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -14,10 +13,18 @@
 #include <string.h>
 #include <stdio.h>
 #include "SDLGamepadBackend.h"
+#ifdef DOWS
+#include <strings.h>
+#define _stricmp strcasecmp
+#endif
 
 namespace
 {
+#ifdef DOWS
+    bool g_sdl = false;
+#else
     HMODULE g_sdl = NULL;
+#endif
     // Match the provider's shared slot capacity; N-Rage's device-list capacity
     // determines how many virtual SDL slots can actually be registered.
     SDL_Gamepad* g_gamepads[SDLGamepadBackend::MAX_GAMEPADS] = { 0 };
@@ -49,20 +56,26 @@ namespace
     SDL_API(SDL_AddGamepadMappingsFromFile);
 #undef SDL_API
 
+#ifndef DOWS
     template <typename T>
     bool LoadProc(T& proc, const char* name)
     {
         proc = reinterpret_cast<T>(GetProcAddress(g_sdl, name));
         if (!proc) {
-            strncpy_s(g_error, sizeof(g_error), name, _TRUNCATE);
-            strncat_s(g_error, sizeof(g_error), " is missing from SDL3.dll", _TRUNCATE);
+            snprintf(g_error, sizeof(g_error), "%s is missing from SDL3.dll", name);
             return false;
         }
         return true;
     }
+#endif
 
     bool LoadSDL()
     {
+#ifdef DOWS
+        // Use the same SDL instance as the host's XInput provider.
+        g_sdl = true;
+#define LOAD(name) p_##name = &name
+#else
         // Prefer the runtime beside the plugin DLL; the emulator's working directory
         // is not necessarily the plugin directory.
         HMODULE pluginModule = NULL;
@@ -85,10 +98,11 @@ namespace
         if (!g_sdl)
             g_sdl = LoadLibraryA("SDL3.dll");
         if (!g_sdl) {
-            strncpy_s(g_error, sizeof(g_error), "SDL3.dll was not found beside the plugin or on the DLL search path", _TRUNCATE);
+            snprintf(g_error, sizeof(g_error), "%s", "SDL3.dll was not found beside the plugin or on the DLL search path");
             return false;
         }
 #define LOAD(name) if (!LoadProc(p_##name, #name)) return false
+#endif
         LOAD(SDL_InitSubSystem);
         LOAD(SDL_QuitSubSystem);
         LOAD(SDL_GetError);
@@ -260,7 +274,7 @@ namespace SDLGamepadBackend
         }
         if (!g_subsystemInitialized && !p_SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
             const char* error = p_SDL_GetError();
-            strncpy_s(g_error, sizeof(g_error), error ? error : "SDL initialization failed", _TRUNCATE);
+            snprintf(g_error, sizeof(g_error), "%s", error ? error : "SDL initialization failed");
             Shutdown();
             return false;
         }
@@ -294,8 +308,10 @@ namespace SDLGamepadBackend
             p_SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
         g_subsystemInitialized = false;
         if (g_sdl) {
+#ifndef DOWS
             FreeLibrary(g_sdl);
-            g_sdl = NULL;
+#endif
+            g_sdl = {};
         }
 #define CLEAR(name) p_##name = NULL
         CLEAR(SDL_InitSubSystem); CLEAR(SDL_QuitSubSystem); CLEAR(SDL_GetError); CLEAR(SDL_PumpEvents); CLEAR(SDL_UpdateGamepads);
@@ -317,7 +333,7 @@ namespace SDLGamepadBackend
         if (!gamepad) {
             ResetState(state);
             if (deviceName && deviceNameCapacity)
-                strncpy_s(deviceName, deviceNameCapacity, "SDL Gamepad (not connected)", _TRUNCATE);
+                snprintf(deviceName, deviceNameCapacity, "%s", "SDL Gamepad (not connected)");
             return false;
         }
 
@@ -334,7 +350,7 @@ namespace SDLGamepadBackend
 
         if (deviceName && deviceNameCapacity) {
             const char* name = p_SDL_GetGamepadName(gamepad);
-            strncpy_s(deviceName, deviceNameCapacity, name ? name : "SDL Gamepad", _TRUNCATE);
+            snprintf(deviceName, deviceNameCapacity, "%s", name ? name : "SDL Gamepad");
         }
         return true;
     }
@@ -349,7 +365,7 @@ namespace SDLGamepadBackend
         SDL_Gamepad* gamepad = g_gamepads[index];
         if (!gamepad || !p_SDL_GamepadConnected(gamepad) || !g_gamepadIdentities[index][0])
             return false;
-        strncpy_s(identity, identityCapacity, g_gamepadIdentities[index], _TRUNCATE);
+        snprintf(identity, identityCapacity, "%s", g_gamepadIdentities[index]);
         return identity[0] != '\0';
     }
 
@@ -415,7 +431,7 @@ namespace SDLGamepadBackend
 
     bool IsInitialized()
     {
-        return g_sdl != NULL;
+        return g_sdl;
     }
 
     const char* LastError()

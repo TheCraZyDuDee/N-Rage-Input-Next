@@ -29,6 +29,13 @@
 #include <wtypes.h>
 #include "resource.h"
 #include "Debug.h"
+#include <stdint.h>
+
+#ifdef DOWS
+#include <strings.h>
+#define _stricmp strcasecmp
+#define _strnicmp strncasecmp
+#endif
 
 #if SPECS_VERSION == 0x0100
 #include "./ControllerSpecs/Controller #1.0.h"
