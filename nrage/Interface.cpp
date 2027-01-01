@@ -25,6 +25,7 @@
 #include <windows.h>
 #include <Commctrl.h>
 #include <stdio.h>
+#include <stddef.h>
 #include "NRagePluginV2.h"
 #include "DirectInput.h"
 #include "SDLGamepadBackend.h"
@@ -3850,6 +3851,7 @@ bool GetButtonText( const BUTTON &btnButton, LPTSTR Buffer )
 		LoadString( g_hResourceDLL, iGamepad[btnButton.bOffset], buff, 16 );
 		wsprintf(Text[1], buff, btnButton.bOffset - 5 );
 		Text[2] = AxeID[btnButton.bAxisID];
+		break;
 	case DT_JOYPOV:
 		LoadString( g_hResourceDLL, iDevice[1], Text[0], 16 );
 		LoadString( g_hResourceDLL, iGamepad[btnButton.bOffset], buff, 16 );
@@ -3951,53 +3953,31 @@ DWORD ScanMouse( LPDEVICE lpDevice, LPDWORD lpdwCounter, LPBUTTON pButton )
 		lpDevice->didHandle->GetDeviceState( sizeof(DIMOUSESTATE2), &dm_Current );
 	}
 
+	// Binding offsets are indices of 32-bit DirectInput fields, even on LP64.
+	const LONG axes[] = {dm_Current.lX, dm_Current.lY, dm_Current.lZ};
+	for (BYTE i = 0; i < ARRAYSIZE(axes); ++i)
+	{
+		if (axes[i] > MOUSE_THRESHOLD || axes[i] < -MOUSE_THRESHOLD)
+		{
+			pButton->bBtnType = DT_MOUSEAXE;
+			pButton->bAxisID = axes[i] > 0 ? AI_AXE_P : AI_AXE_N;
+			pButton->bOffset = i;
+			pButton->parentDevice = lpDevice;
+			return SC_SCANSUCCEED;
+		}
+	}
+
 	int iGotKey = FALSE;
-	int i = 0;
-	BYTE bAxeDirection = 0;
-	long Mouse[] ={		FIELD_OFFSET( DIMOUSESTATE2, lX ) / sizeof(long),
-						FIELD_OFFSET( DIMOUSESTATE2, lY ) / sizeof(long),
-						FIELD_OFFSET( DIMOUSESTATE2, lZ ) / sizeof(long) };
-
-	long lValue;
-
-	for( i = 0; i < ARRAYSIZE(Mouse); ++i )
+	for (BYTE i = 0; i < ARRAYSIZE(dm_Current.rgbButtons); ++i)
 	{
-		lValue =  ((long*)&dm_Current)[Mouse[i]];
-
-		if( lValue > MOUSE_THRESHOLD )
+		if (dm_Current.rgbButtons[i] != rgbInitButtons[i] && (dm_Current.rgbButtons[i] & 0x80))
 		{
 			iGotKey = SC_SCANSUCCEED;
-			bAxeDirection = AI_AXE_P;
-		}
-		if( lValue < -MOUSE_THRESHOLD )
-		{
-			iGotKey = SC_SCANSUCCEED;
-			bAxeDirection = AI_AXE_N;
-		}
-		if( iGotKey )
+			pButton->bBtnType = DT_MOUSEBUTTON;
+			pButton->bAxisID = 0;
+			pButton->bOffset = i;
+			pButton->parentDevice = lpDevice;
 			break;
-	}
-
-	if( iGotKey == SC_SCANSUCCEED )
-	{
-		pButton->bBtnType = (BYTE)DT_MOUSEAXE;
-		pButton->bAxisID = (BYTE)bAxeDirection;
-		pButton->bOffset = (BYTE)Mouse[i];
-		pButton->parentDevice = lpDevice;
-	}
-	else
-	{
-		for( i = 0; i < ARRAYSIZE( dm_Current.rgbButtons ); ++i )
-		{
-			if(( dm_Current.rgbButtons[i] != rgbInitButtons[i] ) && ( dm_Current.rgbButtons[i] & 0x80 ))
-			{
-				iGotKey = SC_SCANSUCCEED;
-				pButton->bBtnType = (BYTE)DT_MOUSEBUTTON;
-				pButton->bAxisID = (BYTE)0;
-				pButton->bOffset = (BYTE)i;
-				pButton->parentDevice = lpDevice;
-				break;
-			}
 		}
 	}
 	CopyMemory( rgbInitButtons, dm_Current.rgbButtons, sizeof(rgbInitButtons));
@@ -4050,76 +4030,52 @@ DWORD ScanGamePad ( LPDEVICE lpDevice, LPDWORD lpdwCounter, LPBUTTON pButton, in
 		return FALSE; // initial scan done; gotta wait until next time
 	}
 
-	long lAxePos = ZEROVALUE + ( RANGERELATIVE * CONFIGTHRESHOLD / 100 );
-	long lAxeNeg = ZEROVALUE - ( RANGERELATIVE * CONFIGTHRESHOLD / 100 );
-	long lValue;
+	const DIJOYSTATE& current = lpDevice->stateAs.joyState;
+	const DIJOYSTATE& initial = dj_Initial[iDeviceNumber];
+	const LONG threshold = RANGERELATIVE * CONFIGTHRESHOLD / 100;
+	// Keep the same field order as gameplay and saved profiles. Native long
+	// can span two axes on Linux, so read each DirectInput field separately.
+	const LONG movement[] = {
+		current.lX - initial.lX, current.lY - initial.lY, current.lZ - initial.lZ,
+		current.lRx - initial.lRx, current.lRy - initial.lRy, current.lRz - initial.lRz,
+		current.rglSlider[0] - initial.rglSlider[0], current.rglSlider[1] - initial.rglSlider[1]
+	};
+	constexpr BYTE sliderOffset = offsetof(DIJOYSTATE, rglSlider) / sizeof(LONG);
+	constexpr BYTE povOffset = offsetof(DIJOYSTATE, rgdwPOV) / sizeof(LONG);
+	static_assert(ARRAYSIZE(movement) == povOffset);
 
 	int iGotKey = FALSE;
-	BYTE bAxeDirection = 0;
-
-	int JoyPad[][2] ={	{ FIELD_OFFSET( DIJOYSTATE, lX ) / sizeof(long)	, DT_JOYAXE },
-						{ FIELD_OFFSET( DIJOYSTATE, lY ) / sizeof(long)	, DT_JOYAXE },
-						{ FIELD_OFFSET( DIJOYSTATE, lZ ) / sizeof(long)	, DT_JOYAXE },
-						{ FIELD_OFFSET( DIJOYSTATE, lRx ) / sizeof(long)	, DT_JOYAXE },
-						{ FIELD_OFFSET( DIJOYSTATE, lRy ) / sizeof(long)	, DT_JOYAXE },
-						{ FIELD_OFFSET( DIJOYSTATE, lRz ) / sizeof(long)	, DT_JOYAXE },
-						{ FIELD_OFFSET( DIJOYSTATE, rglSlider[0] ) / sizeof(long)	, DT_JOYSLIDER },
-						{ FIELD_OFFSET( DIJOYSTATE, rglSlider[1] ) / sizeof(long)	, DT_JOYSLIDER },
-						{ FIELD_OFFSET( DIJOYSTATE, rgdwPOV[0] ) / sizeof(long)	, DT_JOYPOV },
-						{ FIELD_OFFSET( DIJOYSTATE, rgdwPOV[1] ) / sizeof(long)	, DT_JOYPOV },
-						{ FIELD_OFFSET( DIJOYSTATE, rgdwPOV[2] ) / sizeof(long)	, DT_JOYPOV },
-						{ FIELD_OFFSET( DIJOYSTATE, rgdwPOV[3] ) / sizeof(long)	, DT_JOYPOV }	};
-
-	int i;
-
-	for( i = 0; i < ARRAYSIZE( JoyPad ); ++i )
+	for (BYTE i = 0; i < ARRAYSIZE(movement); ++i)
 	{
-		lValue =  ((long*)&lpDevice->stateAs.joyState)[JoyPad[i][0]];
-		if( lValue != ((long*)&(dj_Initial[iDeviceNumber]))[JoyPad[i][0]] )
+		if (movement[i] > threshold || movement[i] < -threshold)
 		{
-			if(( JoyPad[i][1] == DT_JOYAXE ) || ( JoyPad[i][1] == DT_JOYSLIDER ))
-			{
-				if( lValue - ((long*)&(dj_Initial[iDeviceNumber]))[JoyPad[i][0]] > lAxePos )
-				{
-					iGotKey = SC_SCANSUCCEED;
-					bAxeDirection = AI_AXE_P;
-					break;
-				}
-				else if( lValue - ((long*)&(dj_Initial[iDeviceNumber]))[JoyPad[i][0]] < lAxeNeg )
-				{
-					iGotKey = SC_SCANSUCCEED;
-					bAxeDirection = AI_AXE_N;
-					break;
-				}
-			}
-			if( JoyPad[i][1] == DT_JOYPOV && LOWORD( lValue ) != 0xFFFF )
-			{
-				iGotKey = SC_SCANSUCCEED;
-				if (( lValue > 31500 ) || ( lValue < 4500 ))
-					bAxeDirection = AI_POV_UP;
-				if (( lValue > 4500 ) && ( lValue < 13500 ))
-					bAxeDirection = AI_POV_RIGHT;
-				if (( lValue > 13500 ) && ( lValue < 22500 ))
-					bAxeDirection = AI_POV_DOWN;
-				if (( lValue > 22500 ) && ( lValue < 31500 ))
-					bAxeDirection = AI_POV_LEFT;
-				break;
-			}
+			pButton->bBtnType = i < sliderOffset ? DT_JOYAXE : DT_JOYSLIDER;
+			pButton->bAxisID = movement[i] > 0 ? AI_AXE_P : AI_AXE_N;
+			pButton->bOffset = i;
+			pButton->parentDevice = lpDevice;
+			iGotKey = SC_SCANSUCCEED;
+			break;
 		}
 	}
 
-	if( iGotKey == SC_SCANSUCCEED )
+	for (BYTE i = 0; !iGotKey && i < ARRAYSIZE(current.rgdwPOV); ++i)
 	{
-		pButton->bBtnType = (BYTE)JoyPad[i][1];
-		pButton->bAxisID = (BYTE)bAxeDirection;
-		pButton->bOffset = (BYTE)JoyPad[i][0];
+		const DWORD angle = current.rgdwPOV[i];
+		if (angle == initial.rgdwPOV[i] || LOWORD(angle) == 0xFFFF)
+			continue;
+
+		pButton->bBtnType = DT_JOYPOV;
+		pButton->bAxisID = ((angle + 4500) / 9000) % 4;
+		pButton->bOffset = povOffset + i;
 		pButton->parentDevice = lpDevice;
+		iGotKey = SC_SCANSUCCEED;
 	}
-	else
+
+	if (!iGotKey)
 	{
-		for( i = 0; i < ARRAYSIZE( lpDevice->stateAs.joyState.rgbButtons ); ++i )
+		for (BYTE i = 0; i < ARRAYSIZE(current.rgbButtons); ++i)
 		{
-			if (( lpDevice->stateAs.joyState.rgbButtons[i] & 0x80 ))
+			if (current.rgbButtons[i] & 0x80)
 			{
 				iGotKey = SC_SCANSUCCEED;
 				pButton->bBtnType = (BYTE)DT_JOYBUTTON;
